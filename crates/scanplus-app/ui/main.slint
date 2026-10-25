@@ -1,13 +1,891 @@
 // The window of Scan+ in Slint. Everything the person sees that has a meaning of its own
 // (menu lines, toolbar buttons, texts, colours) comes from Rust; this file only lays it out.
-// Stage A0: the empty window with the program's name and icon, at the Python edition's size.
+// The three-column shell, the icons and the measurements are ScanIt's own (main_window.py),
+// taken over as-is rather than redrawn from scratch.
+
+import { ComboBox, CheckBox, Slider, SpinBox, Button, ScrollView, LineEdit } from "std-widgets.slint";
+
+/// The look, close to ScanIt's own Fusion/Windows palette.
+export global Colors {
+    out property <color> window: #f0f0f0;
+    out property <color> panel: #ffffff;
+    out property <color> button: #e1e1e1;
+    out property <color> button-edge: #adadad;
+    out property <color> hover: #e5f1fb;
+    out property <color> hover-edge: #0078d7;
+    out property <color> pressed: #cce4f7;
+    out property <color> selected: #cce4f7;
+    out property <color> separator: #c0c0c0;
+    out property <color> text: #000000;
+    out property <color> text-weak: #606060;
+    out property <color> text-disabled: #9a9a9a;
+    out property <color> accent: #0078d7;
+    out property <color> trouble: #aa0000;
+    out property <color> mother-back: #dbe8f6;
+}
+
+/// The FatCow icons ScanIt ships (assets/icons), compiled in at their toolbar size (24 px);
+/// the OS scales them down for menu lines. No icon is redrawn: these are ScanIt's own files.
+export global Icons {
+    out property <image> add: @image-url("../../../assets/icons/add-24.png");
+    out property <image> arrow_refresh: @image-url("../../../assets/icons/arrow_refresh-24.png");
+    out property <image> arrow_rotate_clockwise: @image-url("../../../assets/icons/arrow_rotate_clockwise-24.png");
+    out property <image> arrow_rotate_anticlockwise: @image-url("../../../assets/icons/arrow_rotate_anticlockwise-24.png");
+    out property <image> arrow_undo: @image-url("../../../assets/icons/arrow_undo-24.png");
+    out property <image> arrow_redo: @image-url("../../../assets/icons/arrow_redo-24.png");
+    out property <image> bin: @image-url("../../../assets/icons/bin-24.png");
+    out property <image> cancel: @image-url("../../../assets/icons/cancel-24.png");
+    out property <image> check_box_uncheck: @image-url("../../../assets/icons/check_box_uncheck-24.png");
+    out property <image> check_boxes: @image-url("../../../assets/icons/check_boxes-24.png");
+    out property <image> cog: @image-url("../../../assets/icons/cog-24.png");
+    out property <image> cross: @image-url("../../../assets/icons/cross-24.png");
+    out property <image> cursor: @image-url("../../../assets/icons/cursor-24.png");
+    out property <image> diskette: @image-url("../../../assets/icons/diskette-24.png");
+    out property <image> folder_explorer: @image-url("../../../assets/icons/folder_explorer-24.png");
+    out property <image> hand: @image-url("../../../assets/icons/hand-24.png");
+    out property <image> information: @image-url("../../../assets/icons/information-24.png");
+    out property <image> page_copy: @image-url("../../../assets/icons/page_copy-24.png");
+    out property <image> printer: @image-url("../../../assets/icons/printer-24.png");
+    out property <image> ruler: @image-url("../../../assets/icons/ruler-24.png");
+    out property <image> scanner: @image-url("../../../assets/icons/scanner-24.png");
+    out property <image> setting_tools: @image-url("../../../assets/icons/setting_tools-24.png");
+    out property <image> shape_flip_horizontal: @image-url("../../../assets/icons/shape_flip_horizontal-24.png");
+    out property <image> shape_flip_vertical: @image-url("../../../assets/icons/shape_flip_vertical-24.png");
+    out property <image> transform_crop: @image-url("../../../assets/icons/transform_crop-24.png");
+    out property <image> transform_rotate: @image-url("../../../assets/icons/transform_rotate-24.png");
+    out property <image> zoom_fit: @image-url("../../../assets/icons/zoom_fit-24.png");
+    out property <image> none: @image-url("");
+}
+
+/// One line of a menu (File, Edit, Scan, View, Help).
+export struct MenuSlot {
+    title: string,
+    enabled: bool,
+    icon: image,
+}
+
+export enum ToolKind { button, separator }
+
+/// One place on the toolbar, the Prescan bar or the session panel's bottom row.
+export struct ToolItem {
+    kind: ToolKind,
+    label: string,
+    tip: string,
+    enabled: bool,
+    on: bool,
+    icon: image,
+}
+
+/// A flat toolbar icon that lights up under the mouse, as ScanIt's own `QToolButton` (auto-raise).
+component ToolButton inherits Rectangle {
+    in property <ToolItem> item;
+    callback clicked();
+    height: 30px;
+    border-radius: 2px;
+    border-width: 1px;
+    background: touch.pressed && item.enabled ? Colors.pressed : touch.has-hover && item.enabled ? Colors.hover : item.on ? Colors.selected : transparent;
+    border-color: touch.has-hover && item.enabled ? Colors.hover-edge : item.on ? Colors.button-edge : transparent;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 4px;
+        alignment: center;
+        Image {
+            source: item.icon;
+            width: 24px;
+            height: 24px;
+            opacity: item.enabled ? 1.0 : 0.35;
+        }
+
+        if item.label != "": Text {
+            text: item.label;
+            color: item.enabled ? Colors.text : Colors.text-disabled;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: item.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: item.tip == "" ? item.label : item.tip;
+    accessible-enabled: item.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+}
+
+component ToolSeparator inherits Rectangle {
+    width: 9px;
+    height: 30px;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        width: 1px;
+        height: 20px;
+        background: Colors.separator;
+    }
+}
+
+/// One row of toolbar buttons (the main toolbar, or the session panel's Save/Print row).
+component ToolRow inherits Rectangle {
+    in property <[ToolItem]> tools;
+    in property <length> spacing: 1px;
+    callback picked(int);
+    HorizontalLayout {
+        padding: 2px;
+        spacing: root.spacing;
+        alignment: start;
+        for tool[index] in root.tools: Rectangle {
+            width: tool.kind == ToolKind.separator ? sep.width : button.preferred-width;
+            height: 30px;
+            sep := ToolSeparator {
+                visible: tool.kind == ToolKind.separator;
+            }
+
+            button := ToolButton {
+                visible: tool.kind == ToolKind.button;
+                item: tool;
+                clicked => {
+                    root.picked(index);
+                }
+            }
+        }
+    }
+}
+
+/// A collapsible part of the settings column (ScanIt's `Section`): a bold title with an arrow,
+/// its body shown or hidden by clicking it.
+component Section inherits Rectangle {
+    in property <string> title;
+    in-out property <bool> opened;
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Colors.separator;
+    }
+
+    VerticalLayout {
+        padding-top: 4px;
+        spacing: 2px;
+        header := Rectangle {
+            height: 22px;
+            HorizontalLayout {
+                padding-left: 2px;
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: root.title + (root.opened ? "  \u{25BE}" : "  \u{25B8}");
+                    font-weight: 700;
+                    color: Colors.text;
+                    vertical-alignment: center;
+                }
+            }
+
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    root.opened = !root.opened;
+                }
+            }
+        }
+
+        body := VerticalLayout {
+            visible: root.opened;
+            height: root.opened ? body.preferred-height : 0px;
+            @children
+        }
+    }
+}
+
+/// The bar between the settings column (or the session panel) and the middle view: dragging it
+/// changes `size`, the width of the panel that lies on the `panel-left` side of it.
+component ColumnSplitter inherits Rectangle {
+    in-out property <length> size;
+    in property <length> min-size: 160px;
+    in property <length> max-size: 500px;
+    in property <bool> panel-left;
+    width: 5px;
+    background: touch.has-hover || touch.pressed ? Colors.hover-edge : transparent;
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+        moved => {
+            root.size = clamp(root.size + (root.panel-left ? 1 : -1) * (self.mouse-x - self.pressed-x), root.min-size, root.max-size);
+        }
+    }
+}
 
 export component MainWindow inherits Window {
     title: "Scan+";
     icon: @image-url("../../../assets/app/scanplus.png");
     preferred-width: 1300px;
     preferred-height: 820px;
-    background: #f0f0f0;
+    min-width: 900px;
+    min-height: 560px;
+    background: Colors.window;
     default-font-family: "Segoe UI";
     default-font-size: 12px;
+
+    // ---------------------------------------------------------------- menus
+    in property <[MenuSlot]> file-items-a;
+    in property <[MenuSlot]> file-items-b;
+    in property <[MenuSlot]> edit-items-a;
+    in property <[MenuSlot]> edit-items-b;
+    in property <[MenuSlot]> scan-items-a;
+    in property <[MenuSlot]> scan-items-b;
+    in property <[MenuSlot]> view-items-a;
+    in property <[MenuSlot]> help-items-a;
+    callback file-command(int);
+    callback edit-command(int);
+    callback scan-command(int);
+    callback view-command(int);
+    callback help-command(int);
+
+    MenuBar {
+        Menu {
+            title: "File";
+            for item[index] in root.file-items-a: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.file-command(index);
+                }
+            }
+            if root.file-items-b.length > 0: MenuSeparator { }
+            for item[index] in root.file-items-b: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.file-command(root.file-items-a.length + index);
+                }
+            }
+        }
+
+        Menu {
+            title: "Edit";
+            for item[index] in root.edit-items-a: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.edit-command(index);
+                }
+            }
+            if root.edit-items-b.length > 0: MenuSeparator { }
+            for item[index] in root.edit-items-b: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.edit-command(root.edit-items-a.length + index);
+                }
+            }
+        }
+
+        Menu {
+            title: "Scan";
+            for item[index] in root.scan-items-a: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.scan-command(index);
+                }
+            }
+            if root.scan-items-b.length > 0: MenuSeparator { }
+            for item[index] in root.scan-items-b: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.scan-command(root.scan-items-a.length + index);
+                }
+            }
+        }
+
+        Menu {
+            title: "View";
+            for item[index] in root.view-items-a: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.view-command(index);
+                }
+            }
+        }
+
+        Menu {
+            title: "Help";
+            for item[index] in root.help-items-a: MenuItem {
+                title: item.title;
+                enabled: item.enabled;
+                icon: item.icon;
+                activated => {
+                    root.help-command(index);
+                }
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- input
+    in property <[string]> device-items;
+    in-out property <int> device-index;
+    in property <string> device-note;
+    in property <bool> device-trouble;
+    callback device-chosen();
+    callback refresh-devices();
+    in property <[string]> source-items;
+    in-out property <int> source-index;
+    in property <bool> source-visible: true;
+    in property <[string]> mode-items;
+    in-out property <int> mode-index;
+    callback input-changed();
+
+    // -------------------------------------------------------------- filter
+    in-out property <bool> filter-opened;
+    in-out property <bool> descreen;
+    in property <[string]> sharpen-items;
+    in-out property <int> sharpen-index;
+    callback filter-changed();
+
+    // ---------------------------------------------------------------- crop
+    in-out property <bool> crop-opened;
+    in property <[string]> crop-size-items;
+    in-out property <int> crop-size-index;
+    in-out property <string> crop-x;
+    in-out property <string> crop-y;
+    in-out property <string> crop-w;
+    in-out property <string> crop-h;
+    in property <string> crop-info;
+    callback crop-size-chosen();
+    callback crop-typed();
+    callback find-originals();
+    callback whole-bed();
+
+    // --------------------------------------------------------------- color
+    in-out property <bool> color-opened;
+    in property <[string]> balance-items;
+    in-out property <int> balance-index;
+    in-out property <bool> auto-levels;
+    in-out property <float> black-clip;
+    in-out property <float> white-clip;
+    in-out property <int> brightness;
+    in-out property <int> contrast;
+    in-out property <float> gamma;
+    in-out property <int> threshold;
+    in-out property <bool> invert;
+    callback adjust-changed();
+    callback reset-colors();
+
+    // ---------------------------------------------------------- prescan bar
+    in property <string> prescan-label: "Prescan";
+    in property <string> prescan-tip;
+    in property <bool> prescan-enabled;
+    in property <bool> prescan-menu-enabled;
+    callback prescan-clicked();
+    callback prescan-menu-clicked();
+
+    // -------------------------------------------------------------- middle
+    in property <[ToolItem]> tools;
+    callback tool-picked(int);
+    in property <string> view-placeholder: "Preview comes with stage B2.";
+
+    // --------------------------------------------------------- session panel
+    in property <string> group-label: "No prescan yet";
+    in property <bool> group-enabled;
+    in property <[ToolItem]> panel-tools;
+    callback panel-tool-picked(int);
+    in property <[ToolItem]> bottom-tools;
+    callback bottom-tool-picked(int);
+
+    // ---------------------------------------------------------- status bar
+    in property <string> zoom-text: "—";
+    in property <string> size-text;
+    in property <bool> progress-visible;
+    in property <float> progress-fraction;
+
+    in-out property <length> left-width: 225px;
+    in-out property <length> right-width: 210px;
+
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // ------------------------------------------------------- left column
+            Rectangle {
+                width: root.left-width;
+                background: Colors.window;
+                VerticalLayout {
+                    settings := ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: settings.visible-width;
+                            padding: 6px;
+                            spacing: 6px;
+                            Text {
+                                text: "Scanner:";
+                                color: Colors.text;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: root.device-items;
+                                    current-index: root.device-index;
+                                    selected(_) => {
+                                        root.device-index = self.current-index;
+                                        root.device-chosen();
+                                    }
+                                }
+
+                                ToolButton {
+                                    item: { kind: ToolKind.button, label: "", tip: "Find scanners again", enabled: true, on: false, icon: Icons.arrow_refresh };
+                                    clicked => {
+                                        root.refresh-devices();
+                                    }
+                                }
+                            }
+
+                            if root.device-trouble && root.device-note != "": Text {
+                                text: root.device-note;
+                                color: Colors.trouble;
+                                wrap: word-wrap;
+                            }
+
+                            if root.source-visible: Text {
+                                text: "Source:";
+                                color: Colors.text;
+                            }
+                            if root.source-visible: ComboBox {
+                                model: root.source-items;
+                                current-index: root.source-index;
+                                selected(_) => {
+                                    root.source-index = self.current-index;
+                                    root.input-changed();
+                                }
+                            }
+
+                            Text {
+                                text: "Mode:";
+                                color: Colors.text;
+                            }
+
+                            ComboBox {
+                                model: root.mode-items;
+                                current-index: root.mode-index;
+                                selected(_) => {
+                                    root.mode-index = self.current-index;
+                                    root.input-changed();
+                                }
+                            }
+
+                            Section {
+                                title: "Filter";
+                                opened <=> root.filter-opened;
+                                CheckBox {
+                                    text: "Descreen (printed pictures)";
+                                    checked <=> root.descreen;
+                                    toggled => {
+                                        root.filter-changed();
+                                    }
+                                }
+
+                                Text {
+                                    text: "Sharpen:";
+                                    color: Colors.text;
+                                }
+
+                                ComboBox {
+                                    model: root.sharpen-items;
+                                    current-index: root.sharpen-index;
+                                    selected(_) => {
+                                        root.sharpen-index = self.current-index;
+                                        root.filter-changed();
+                                    }
+                                }
+                            }
+
+                            Section {
+                                title: "Crop";
+                                opened <=> root.crop-opened;
+                                Text {
+                                    text: "Crop size:";
+                                    color: Colors.text;
+                                }
+
+                                ComboBox {
+                                    model: root.crop-size-items;
+                                    current-index: root.crop-size-index;
+                                    selected(_) => {
+                                        root.crop-size-index = self.current-index;
+                                        root.crop-size-chosen();
+                                    }
+                                }
+
+                                for pair[idx] in [
+                                    { label: "X offset:", value: root.crop-x },
+                                    { label: "Y offset:", value: root.crop-y },
+                                    { label: "Width:", value: root.crop-w },
+                                    { label: "Height:", value: root.crop-h },
+                                ]: HorizontalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: pair.label;
+                                        min-width: 60px;
+                                        color: Colors.text;
+                                        vertical-alignment: center;
+                                    }
+
+                                    LineEdit {
+                                        text: pair.value;
+                                        horizontal-stretch: 1;
+                                        edited(text) => {
+                                            if idx == 0 {
+                                                root.crop-x = text;
+                                            } else if idx == 1 {
+                                                root.crop-y = text;
+                                            } else if idx == 2 {
+                                                root.crop-w = text;
+                                            } else {
+                                                root.crop-h = text;
+                                            }
+                                            root.crop-typed();
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Button {
+                                        text: "Find originals now";
+                                        clicked => {
+                                            root.find-originals();
+                                        }
+                                    }
+
+                                    Button {
+                                        text: "Whole bed";
+                                        clicked => {
+                                            root.whole-bed();
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.crop-info;
+                                    wrap: word-wrap;
+                                    color: Colors.text-weak;
+                                }
+                            }
+
+                            Section {
+                                title: "Color";
+                                opened <=> root.color-opened;
+                                Text {
+                                    text: "Color balance:";
+                                    color: Colors.text;
+                                }
+
+                                ComboBox {
+                                    model: root.balance-items;
+                                    current-index: root.balance-index;
+                                    selected(_) => {
+                                        root.balance-index = self.current-index;
+                                        root.adjust-changed();
+                                    }
+                                }
+
+                                CheckBox {
+                                    text: "Auto levels";
+                                    checked <=> root.auto-levels;
+                                    toggled => {
+                                        root.adjust-changed();
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Brightness:";
+                                        min-width: 70px;
+                                        color: Colors.text;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Slider {
+                                        horizontal-stretch: 1;
+                                        minimum: -100;
+                                        maximum: 100;
+                                        value: root.brightness;
+                                        changed(value) => {
+                                            root.brightness = Math.round(value);
+                                            root.adjust-changed();
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Contrast:";
+                                        min-width: 70px;
+                                        color: Colors.text;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Slider {
+                                        horizontal-stretch: 1;
+                                        minimum: -100;
+                                        maximum: 100;
+                                        value: root.contrast;
+                                        changed(value) => {
+                                            root.contrast = Math.round(value);
+                                            root.adjust-changed();
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Gamma:";
+                                        min-width: 70px;
+                                        color: Colors.text;
+                                        vertical-alignment: center;
+                                    }
+
+                                    SpinBox {
+                                        minimum: 20;
+                                        maximum: 500;
+                                        value: Math.round(root.gamma * 100);
+                                        edited(value) => {
+                                            root.gamma = value / 100.0;
+                                            root.adjust-changed();
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: "B/W threshold:";
+                                        min-width: 70px;
+                                        color: Colors.text;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Slider {
+                                        horizontal-stretch: 1;
+                                        minimum: 1;
+                                        maximum: 254;
+                                        value: root.threshold;
+                                        changed(value) => {
+                                            root.threshold = Math.round(value);
+                                            root.adjust-changed();
+                                        }
+                                    }
+                                }
+
+                                CheckBox {
+                                    text: "Negative (invert colors)";
+                                    checked <=> root.invert;
+                                    toggled => {
+                                        root.adjust-changed();
+                                    }
+                                }
+
+                                Button {
+                                    text: "Reset colors";
+                                    clicked => {
+                                        root.reset-colors();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 44px;
+                        background: Colors.panel;
+                        border-width: 1px;
+                        border-color: Colors.button-edge;
+                        HorizontalLayout {
+                            padding: 2px;
+                            prescan-btn := ToolButton {
+                                horizontal-stretch: 1;
+                                item: { kind: ToolKind.button, label: root.prescan-label, tip: root.prescan-tip, enabled: root.prescan-enabled, on: false, icon: Icons.scanner };
+                                clicked => {
+                                    root.prescan-clicked();
+                                }
+                            }
+
+                            Rectangle {
+                                width: 1px;
+                                background: Colors.separator;
+                            }
+
+                            ToolButton {
+                                item: { kind: ToolKind.button, label: "", tip: "Prescan (then scan the crop box) or scan the whole bed, and at which resolution", enabled: root.prescan-menu-enabled, on: false, icon: Icons.cog };
+                                clicked => {
+                                    root.prescan-menu-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ColumnSplitter {
+                size <=> root.left-width;
+                panel-left: true;
+            }
+
+            // ----------------------------------------------------- middle column
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Colors.window;
+                VerticalLayout {
+                    Rectangle {
+                        height: 34px;
+                        ToolRow {
+                            tools: root.tools;
+                            picked(index) => {
+                                root.tool-picked(index);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: #a0a0a0;
+                        Rectangle {
+                            x: 8px;
+                            y: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height - 16px;
+                            background: Colors.panel;
+                            border-width: 1px;
+                            border-color: #707070;
+                            Text {
+                                text: root.view-placeholder;
+                                color: Colors.text-weak;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: 100%;
+                                height: 100%;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+
+            ColumnSplitter {
+                size <=> root.right-width;
+                panel-left: false;
+            }
+
+            // ------------------------------------------------------ right column
+            Rectangle {
+                width: root.right-width;
+                background: Colors.window;
+                VerticalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 2px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            enabled: root.group-enabled;
+                            model: [root.group-label];
+                            current-index: 0;
+                        }
+
+                        ToolRow {
+                            tools: root.panel-tools;
+                            picked(index) => {
+                                root.panel-tool-picked(index);
+                            }
+                        }
+                    }
+
+                    cards := Rectangle {
+                        vertical-stretch: 1;
+                        background: Colors.panel;
+                        border-width: 1px;
+                        border-color: Colors.button-edge;
+                        Text {
+                            text: "The scans of this session will be listed here (stage B3).";
+                            color: Colors.text-weak;
+                            wrap: word-wrap;
+                            width: parent.width - 12px;
+                            x: 6px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            height: 100%;
+                        }
+                    }
+
+                    ToolRow {
+                        spacing: 4px;
+                        tools: root.bottom-tools;
+                        picked(index) => {
+                            root.bottom-tool-picked(index);
+                        }
+                    }
+                }
+            }
+        }
+
+        // --------------------------------------------------------------- status bar
+        Rectangle {
+            height: 24px;
+            background: Colors.panel;
+            border-width: 1px;
+            border-color: Colors.button-edge;
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    color: Colors.text;
+                }
+
+                Text {
+                    text: root.zoom-text;
+                    min-width: 48px;
+                    color: Colors.text-disabled;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.size-text;
+                    color: Colors.text-weak;
+                    vertical-alignment: center;
+                }
+
+                if root.progress-visible: Rectangle {
+                    width: 120px;
+                    y: (parent.height - self.height) / 2;
+                    height: 14px;
+                    background: Colors.button;
+                    border-width: 1px;
+                    border-color: Colors.button-edge;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * root.progress-fraction;
+                        background: Colors.accent;
+                    }
+                }
+            }
+        }
+    }
 }
