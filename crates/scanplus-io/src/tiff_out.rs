@@ -1,7 +1,7 @@
 //! TIFF encoding, single or multi-page. `Bilevel` pictures are written as 8-bit gray (0/255)
 //! rather than Pillow's packed 1-bit Group 4 TIFF: the `tiff` crate's writer has no Group 4
 //! encoder, so the compression method differs even though the pixels, once decoded, agree
-//! (see `ASAMALAR.md` > Bilinen sapmalar).
+//! (see `ASAMALAR.md` > Açık kalemler).
 
 use std::io;
 use std::io::Cursor;

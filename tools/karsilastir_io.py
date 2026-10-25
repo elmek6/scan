@@ -7,7 +7,7 @@ was asked to encode (the same deterministic gradient used in `karsilastir_raster
 JPEG is lossy by design (`AGENTS.md`: Rust's JPEG bytes need not match Pillow's, only decode
 close to the original) and is checked by max pixel difference, not exact equality. TIFF with a
 `Bilevel` picture is written as 8-bit gray, not Pillow's packed 1-bit Group 4 (see
-ASAMALAR.md > Bilinen sapmalar) and is checked the same way: decode, compare pixels.
+ASAMALAR.md > Açık kalemler) and is checked the same way: decode, compare pixels.
 """
 
 import subprocess

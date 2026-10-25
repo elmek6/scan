@@ -7,7 +7,7 @@ own result with SHA-256 and the two hex strings are compared.
 GaussianBlur, UnsharpMask, the bicubic `angled()` and LANCZOS resize are not covered here:
 Rust uses a true separable Gaussian / bicubic / Lanczos convolution, not Pillow's box-blur
 approximation of the same filters, so pixels are close but not identical by design (see
-ASAMALAR.md > Bilinen sapmalar). Everything else (colour conversion, invert, balance, levels,
+ASAMALAR.md > Açık kalemler). Everything else (colour conversion, invert, balance, levels,
 brightness/contrast/gamma, threshold, whole-turn rotation, auto-crop, the demo sheet) must match
 exactly.
 """

@@ -1,7 +1,7 @@
 //! Blur and sharpen filters (`descreen`, `sharpen`). Implemented as a true separable Gaussian
 //! convolution with edge-clamped borders, rather than Pillow's three-pass box-blur
 //! approximation of the same filter; the pixels are close but not bit-identical to Pillow's
-//! (see `ASAMALAR.md` > Bilinen sapmalar).
+//! (see `ASAMALAR.md` > Açık kalemler).
 
 use crate::image::Picture;
 

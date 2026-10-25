@@ -44,4 +44,12 @@ kodunu sahte bir porttan çalıştırır; beklenen çıktı `FARK YOK (<n> vaka)
 seviyeler/parlaklık/kontrast/gama, eşik, bütün-tur döndürme, otomatik kırpma, demo sayfası (hepsi piksel
 piksel, SHA-256 ile); Gauss bulanıklaştırma/keskinleştirme/ince döndürme (bicubic)/LANCZOS yeniden ölçekleme
 kapsam dışı (gerçek evrişimle yazıldı, Pillow'un kutu-bulanıklaştırma yaklaşımıyla bit-bir aynı değil,
-`ASAMALAR.md > Bilinen sapmalar`). Beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
+`ASAMALAR.md > Açık kalemler`). Beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
+
+`python tools/karsilastir_io.py` `scanplus-io`'nun yazdığı PNG/TIFF/JPEG dosyalarını Pillow ile açıp
+karşılaştırır: PNG ve TIFF (renkli/gri) piksel piksel aynı olmalı; JPEG en büyük piksel farkıyla (kayıplı);
+siyah-beyaz TIFF 8-bit gri olarak yazılıyor (Pillow'un paketli 1-bit Group4'u değil). Beklenen çıktı
+`FARK YOK (<n> vaka)` biçimindedir.
+
+`python tools/karsilastir_demo.py` demo tarayıcının tam yatak taramasını (`fake.DemoScanner`) karşılaştırır;
+beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
