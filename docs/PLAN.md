@@ -1,4 +1,7 @@
-# Scan+ — ScanIt'in saf Rust'a taşınma planı (taslak, 2026-10-25)
+# Scan+ — ScanIt'in saf Rust'a taşınma planı (2026-10-25)
+
+Kurallar `AGENTS.md`'de, durum ve süreler kökteki `ASAMALAR.md`'de; bu dosya mimariyi ve
+aşamaların içeriğini tutar.
 
 Kaynak: `C:\DEPO-1\FIXED\pl\Phyton\ScanIt` (Python 3.14 + PySide6 + Pillow + numpy + pywin32;
 ~4.900 satır program, ~1.800 satır test). Kardeş Rust projesi: `..\PDF Touch+` (aynı usul).
@@ -28,12 +31,12 @@ Hedef: **aynı özellikler, aynı görünüm**, tek exe, Python'suz, Qt'siz.
 | Katman | Crate | İçerik (Python karşılığı) | Dış bağımlılık |
 |---|---|---|---|
 | L0 | `scanplus-core` | `model` (Rect mm, ScanRequest, ColorMode, Source), `rulers`, `session` (stamp_name, estimated_size, crop hesabı), `process` (döndürme enum'ları, açı hesabı, tone_curve, clip/stretch), `output` dosya adı kuralları (`next_path`, `free_path`, `file_paths`) | **yok** |
-| L0 | `scanplus-raster` | Gri/RGB/1-bit resim tipi ve Pillow algoritmalarının birebir kopyası: convert, invert, LUT, GaussianBlur, UnsharpMask, eşik, transpose, BICUBIC affine (`angled`), LANCZOS resize, `to_height`, `auto_crop`, demo sayfası (`fake.render_sheet`) | **yok** |
 | L0 | `scanplus-canon` | Canon iClass protokolünün saf kısmı (`make_command`, checksum, `check_answer`, `scan_param_block`, `planar_to_rgb`, oturum durum makinesi bir `Port` trait'i üstünde) | yok |
 | L0 | `scanplus-print` | yazdırma yerleşim aritmetiği (`pdftouch-print`'ten) | yok |
 | L0 | `scanplus-settings` | tipli ayar anahtarları (`ui/settings.py`), Python'daki saklanan adlarla aynı | yok |
-| L1 | `scanplus-io` | JPEG/PNG/TIFF/PDF yazma (dpi bilgisiyle, çok sayfalı), Open... için resim okuma | `image`, `png`, `tiff`, `fax`, `pdf-writer`, `miniz_oxide` |
-| L1 | `scanplus-device` | `Scanner`/`Backend` trait'leri, Demo arka ucu, USB portu (SetupAPI + CreateFile + overlapped I/O), WIA 2.0 (COM) | `windows-sys`, `windows` |
+| L1 | `scanplus-raster` | Gri/RGB/1-bit resim tipi ve Pillow algoritmalarının birebir kopyası: convert, invert, LUT, GaussianBlur, UnsharpMask, eşik, transpose, BICUBIC affine (`angled`), LANCZOS resize, `to_height`, `auto_crop`, demo sayfası (`fake.render_sheet`) | **yok** (yalnızca `scanplus-core`: `Adjustments`, `ColorMode`) |
+| L2 | `scanplus-io` | JPEG/PNG/TIFF/PDF yazma (dpi bilgisiyle, çok sayfalı), Open... için resim okuma | `image`, `png`, `tiff`, `fax`, `pdf-writer`, `miniz_oxide` |
+| L2 | `scanplus-device` | `Scanner`/`Backend` trait'leri, Demo arka ucu, USB portu (SetupAPI + CreateFile + overlapped I/O), WIA 2.0 (COM) | `windows-sys`, `windows` |
 | L4 | `scanplus-app` | arayüz: yalnızca burası Slint bilir | `slint`, `slint-build`, `rfd`, `clipboard-win`, `windows-sys`, `winresource` |
 
 Notlar:
@@ -44,8 +47,9 @@ Notlar:
 - Tarama iş parçacığı: `std::thread` + `mpsc` + `AtomicBool` (iptal); arayüze
   `slint::invoke_from_event_loop` ile döner. Resimler `Arc` içinde, yerinde değiştirilmez
   (Python'daki "yenisi atanır" kuralı) → Undo/Redo anlık görüntüsü ucuz.
-- Exe adı `scanplus.exe` (Python'un `ScanIt.exe`'si ile karışmasın: iki `Derle.bat` birbirinin
-  programını `taskkill` ile kapatmasın).
+- Exe adı `Scan+.exe` (kullanıcı kararı). Cargo ikilisi `scanplus` (crate adında `+` olamaz),
+  `Derle.bat` onu `target\dist\Scan+\Scan+.exe` olarak kopyalar. Python'un `ScanIt.exe`'siyle
+  karışmaz: iki `Derle.bat` birbirinin programını `taskkill` ile kapatmaz.
 
 ## 3. Kütüphaneler
 
@@ -128,12 +132,7 @@ Ana oturum: Slint arayüzü, tarayıcı arka uçları, iş parçacıkları, Pill
 - İkon listesi (`icons.rs`'in ScanIt'teki 38 ikona göre üretilmesi), About/lisans metinleri.
 - `Derle.bat` uyarlaması, `tools/README.md`, maliyet sayımı.
 
-## 6. Kullanıcıdan beklenen kararlar
+## 6. Kararlar
 
-1. Arayüz doğrudan Slint mi (öneri) yoksa önce egui mi?
-2. Slint lisansı: GPLv3 mü, royalty-free masaüstü lisansı mı (PDF Touch+'ta da açık)?
-3. Pencere: Windows'un kendi çerçevesi (öneri: ScanIt'te başlıkta sekme yok) mi, PDF Touch+
-   gibi kendi çizilen başlık mı?
-4. Program adı ve exe: arayüzde "Scan+" / "Scan It+", exe `scanplus.exe`?
-5. Ayarlar ScanIt'ten (QSettings) ilk açılışta devralınsın mı?
-6. İkonlar ve `scanit.ico` Python projesinden kopyalanabilir mi (yalnızca okuma)?
+Verilenler (2026-10-25): arayüz **Slint**; exe **`Scan+.exe`**; kurallar PDF Touch+'ın öncelik
+sıralı sistemi; ikonlar Python sürümünden. Açık olanlar `ASAMALAR.md > Açık kalemler`'de.

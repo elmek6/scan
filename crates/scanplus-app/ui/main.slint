@@ -1,0 +1,13 @@
+// The window of Scan+ in Slint. Everything the person sees that has a meaning of its own
+// (menu lines, toolbar buttons, texts, colours) comes from Rust; this file only lays it out.
+// Stage A0: the empty window with the program's name and icon, at the Python edition's size.
+
+export component MainWindow inherits Window {
+    title: "Scan+";
+    icon: @image-url("../../../assets/app/scanplus.png");
+    preferred-width: 1300px;
+    preferred-height: 820px;
+    background: #f0f0f0;
+    default-font-family: "Segoe UI";
+    default-font-size: 12px;
+}

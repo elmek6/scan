@@ -1,0 +1,13 @@
+[package]
+name = "scanplus-device"
+description = "Scanner backends of Scan+: demo, Canon over USB, WIA"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

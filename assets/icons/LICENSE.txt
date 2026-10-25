@@ -1,0 +1,10 @@
+Toolbar and menu icons: "Farm-Fresh Web Icons" by FatCow Web Hosting
+http://www.fatcow.com/free-icons
+Copyright (c) 2006-2009 FatCow Web Hosting.
+Licensed under Creative Commons Attribution 3.0 (http://creativecommons.org/licenses/by/3.0/us/).
+
+The 32 px and 16 px files are the original icons; the 24 px files are downscaled copies.
+They were taken, with the user's approval, from the Python edition (ScanIt, src/assets/icons).
+
+The program icon (assets/app/scanplus.ico, scanplus.png) is the "scanner" icon of the same
+set, the Python edition's program icon.

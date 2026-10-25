@@ -1,0 +1,13 @@
+[package]
+name = "scanplus-canon"
+description = "The Canon imageCLASS scanner protocol over any byte port"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

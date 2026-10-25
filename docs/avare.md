@@ -71,21 +71,6 @@ listedeki ilk `Durum: boş` işi al. Bir oturumda **tek iş**.
 
 ## İşler
 
-### AV-1: `scanplus-settings`: ayar anahtarları · kolay · Durum: bitti
-
-Python: `src/scanit/ui/settings.py`, `tests/test_settings.py` (`test_key_names_and_old_values`).
-Üç enum: `Setting`, `AdjustSetting`, `PrintSetting`; Python'daki üyelerin hepsi, aynı sırada.
-Her birinin `stored_name()` metodu Python'daki saklanan adı **birebir** verir (`Setting`
-lowerCamelCase: `OPEN_SECTIONS` → `openSections`; `AdjustSetting` ve `PrintSetting` için
-Python'daki `_generate_next_value_` kuralına bak). Ortak bir `trait SettingKey` (`stored_name`,
-bütün üyeleri veren `ALL`). Saklanan metinden değer okuyan saf yardımcılar (Python'daki `get_flag`,
-`get_int`, `get_float`, `get_enum` kuralları: "true"/"1" evet, okunamayan değer varsayılana döner).
-Qt, kayıt defteri, dosya **yok**; `load_adjustments` bu işe girmez (arayüz tarafı yapacak).
-`PDF Touch+\crates\pdftouch-settings` örnek alınabilir (okunur, kopyalanıp uyarlanabilir).
-Karşılaştırma: `tools/karsilastir_ayarlar.py` bütün anahtarların adını iki taraftan alıp eşler.
-**Dokunulacak:** `crates/scanplus-settings/src/**`, `crates/scanplus-settings/tests/**`,
-`crates/scanplus-settings/examples/**`, `tools/karsilastir_ayarlar.py`, `tools/README.md` (yalnızca "Betikler" altına kendi paragrafın, Edit ile), `docs/avare.md`.
-
 ### AV-2: `scanplus-print`: yazdırma yerleşimi · orta · Durum: boş
 
 Python: `src/scanit/core/printing.py` (Qt'siz), `tests/test_printing.py`'nin Qt'siz üç testi
