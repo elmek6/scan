@@ -3709,6 +3709,10 @@ version = "0.1.0"
 [[package]]
 name = "scanplus-device"
 version = "0.1.0"
+dependencies = [
+ "scanplus-core",
+ "scanplus-raster",
+]
 
 [[package]]
 name = "scanplus-io"

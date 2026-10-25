@@ -1,0 +1,67 @@
+//! What every scanner backend (demo, USB, WIA) provides. Methods may block for a long time;
+//! callers run them off the UI thread.
+
+use scanplus_core::model::{Capabilities, DeviceInfo, ScanRequest};
+use scanplus_raster::Picture;
+
+/// Why a scan could not be started or finished.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScanError {
+    /// The user pressed Abort before any part of the picture came in.
+    Cancelled,
+    /// The scanner could not be reached or refused the request; shown to the user as-is.
+    Failed(String),
+}
+
+/// Reported while a scan is running.
+#[derive(Debug, Clone)]
+pub struct ScanProgress {
+    /// How much of the scan is done, 0.0 .. 1.0.
+    pub fraction: f64,
+    /// A short phase name shown to the user (e.g. "Scanning").
+    pub phase: &'static str,
+    /// The lines scanned so far, so the part can be shown in place.
+    pub partial: Picture,
+    /// How many lines the finished scan will have.
+    pub total_lines: u32,
+}
+
+/// Called with progress as a scan runs; does nothing by default.
+pub fn no_progress(_progress: &ScanProgress) {}
+
+/// Called to ask whether the user pressed Abort; never cancelled by default.
+pub fn never_cancelled() -> bool {
+    false
+}
+
+/// An opened scanner.
+pub trait Scanner {
+    /// What this device can do.
+    fn capabilities(&self) -> &Capabilities;
+
+    /// The scanned pictures, one per sheet (a flatbed gives one). Calls `progress` as lines
+    /// come in and `cancelled` between strips; a scan stopped before its first strip is
+    /// `Err(ScanError::Cancelled)`, one stopped partway keeps what came in (the rest of the
+    /// picture padded white, see [`scanplus_raster::Picture::padded_to_height`]).
+    fn scan(
+        &self,
+        request: ScanRequest,
+        progress: &mut dyn FnMut(&ScanProgress),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<Picture>, ScanError>;
+
+    /// Releases the device. Does nothing by default.
+    fn close(&mut self) {}
+}
+
+/// A way of reaching scanners (one driver model).
+pub trait Backend {
+    /// How this backend's devices are reached.
+    fn kind(&self) -> scanplus_core::model::BackendKind;
+
+    /// The devices this backend can currently see.
+    fn devices(&self) -> Vec<DeviceInfo>;
+
+    /// Opens a device found by [`Backend::devices`].
+    fn open(&self, info: &DeviceInfo) -> Result<Box<dyn Scanner>, ScanError>;
+}

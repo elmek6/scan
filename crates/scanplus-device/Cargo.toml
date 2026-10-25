@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+scanplus-core = { path = "../scanplus-core" }
+scanplus-raster = { path = "../scanplus-raster" }
 
 [lints]
 workspace = true
