@@ -3696,6 +3696,9 @@ version = "0.1.0"
 [[package]]
 name = "scanplus-raster"
 version = "0.1.0"
+dependencies = [
+ "scanplus-core",
+]
 
 [[package]]
 name = "scanplus-settings"
