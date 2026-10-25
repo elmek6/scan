@@ -1,7 +1,7 @@
 # Scan+ — aşamalar ve durum
 
-> **Şu an:** A0 bitti ✅ · **Sıradaki:** A1 (çekirdek modeller)
-> **İlerleme:** `█░░░░░░░░░░░` 1 / 12 aşama · ~2 / 56 saat (B8 isteğe bağlı, sayılmadı) · avare: AV-1, AV-2, AV-3 bitti
+> **Şu an:** A1 bitti ✅ · **Sıradaki:** A2 (görüntü işleme)
+> **İlerleme:** `██░░░░░░░░░░` 2 / 12 aşama · ~5 / 56 saat (B8 isteğe bağlı, sayılmadı) · avare: AV-1, AV-2, AV-3 bitti
 > Son güncelleme: 2026-10-25
 
 Yeni oturuma yazılacak tek cümle: «`ASAMALAR.md`'yi oku ve "Sıradaki iş"ten devam et.»
@@ -16,7 +16,7 @@ ama arayüzü ve tarayıcı tarafı daha ağır.
 | | Aşama | İçerik | Tahmin | Gerçek | Commit |
 |---|---|---|---:|---:|---|
 | ✅ | **A0** iskelet | workspace, 8 crate, katman testi, `Derle.bat`, kurallar, ikonlar, boş Slint penceresi | 1 sa | ~2 sa | (bu commit) |
-| ⏳ | **A1** çekirdek modeller | `model`, `rulers`, `session` kuralları, dosya adları; ayarlar (AV-1), yazdırma (AV-2) | 3 sa | | |
+| ✅ | **A1** çekirdek modeller | `model`, `rulers`, `session` kuralları, dosya adları; ayarlar (AV-1), yazdırma (AV-2) | 3 sa | ~3 sa | (bu commit) |
 | ⏳ | **A2** görüntü işleme | Pillow algoritmaları elle: levels, tone curve, blur, sharpen, eşik, döndürme, LANCZOS, auto crop | 6 sa | | |
 | ⏳ | **A3** dosya yazma/okuma | JPEG / PNG / TIFF (LZW, ZIP, G4) / PDF, çok sayfa, dpi; Open... için okuma | 4 sa | | |
 | ⏳ | **A4** tarayıcılar | Demo → Canon protokolü (AV-3) → gerçek USB → WIA | 8 sa | | |
@@ -33,16 +33,17 @@ ama arayüzü ve tarayıcı tarafı daha ağır.
 
 ## Sıradaki iş
 
-**A1:** `scanplus-core`'a `model.py` (Rect mm, ColorMode, Source, ScanRequest, Capabilities,
-dpi_text), `rulers.py`, `process.py`'nin resimsiz kısmı (Rotation/Turn/ColorBalance/Sharpen,
-`Adjustments`, açı hesapları, `tone_curve`, clip/stretch), `session.py`'nin resimsiz kısmı
-(`stamp_name`, `estimated_size`) ve `output.py`'nin dosya adı kuralları; `test_core.py`'nin
-karşılıkları ve karşılaştırma betikleri.
+**A2 (`scanplus-raster`):** Pillow algoritmalarının birebir kopyası: `process.apply` zinciri
+(convert, invert, balance, levels, descreen, sharpen, eşik), `angled` (BICUBIC affine), LANCZOS
+resize (`from_preview`/`scale_scan`), `to_height`, `auto_crop`, demo sayfası (`fake.render_sheet`).
+`scanplus-core`'daki `Adjustments`/`angled_size`/`tone_curve`/`clip_points`/`stretch` zaten hazır;
+raster bunları kullanıp resme uygular. `test_core.py`'nin resimli testleri (apply/rotasyon/balance/
+sharpen/auto_crop/demo) + piksel karşılaştırma betiği (`tools/karsilastir_raster.py`).
 
 ## Devir notu (sonraki oturum için, 2026-10-25)
 
-- A0 bitti ve `Derle.bat` baştan sona temiz (fmt, clippy, çökmeme denetimi, katman testi + AV-1
-  testleri, release, dağıtım, kısayollar). Kökte `Scan+.lnk` ve `Derle.lnk`, masaüstünde `Scan+.lnk`.
+- A0 ve A1 bitti, `Derle.bat` baştan sona temiz (fmt, clippy, çökmeme denetimi, katman testi,
+  tüm crate testleri, release, dağıtım, kısayollar).
 - **Derle.bat'ı ajan çalıştırırken:** Bash'te `cmd //c 'C:\DEPO-1\FIXED\pl\Rust\Scan+\Derle.bat' --qe < /dev/null`.
   Program artık `Start-Process` ile açılıyor; eskiden `start` ile açılınca konsolun çıktı kanalını
   devralıyor, ajanın komutu program kapanana kadar bitmiyordu (çıktı görünmüyordu).
@@ -51,9 +52,25 @@ karşılıkları ve karşılaştırma betikleri.
 - Katmanlar planından bir fark: `scanplus-raster` L1'e çıktı (`Adjustments`/`ColorMode` için
   `scanplus-core`'a bağlanacak; dış crate yok), `scanplus-io` ve `scanplus-device` L2.
   `tests/layers.rs` bunu zorluyor (`NO_OUTSIDE`).
+- **A1'de ne yapıldı:** `scanplus-core` artık `model` (Rect mm + `to_pixels`/`clamped`,
+  ColorMode/BackendKind/Source, Capabilities, DeviceInfo, ScanRequest, `dpi_text`), `rulers`
+  (Turn, RulerKind, Ruler, `band_px`), `process`'in resimsiz kısmı (Rotation,
+  `turned_right`/`turned_left`/`flipped_upside_down`/`oriented`, ColorBalance, Sharpen,
+  `Adjustments`, ince döndürme geometrisi `angled_size`/`angled_point`/`unangled_point`/
+  `reangled`/`normal_angle`/`turn_to`, `tone_curve`, `clip_points`, `stretch`), `session`
+  (`ScanSettings`/`request`, `Timestamp`/`stamp_name`, `estimated_size`) ve `output` (FileType,
+  TiffCompression, OutputOptions, `next_path`/`free_path`/`file_paths`) modüllerini içeriyor.
+  Resme bağlı kısımlar (apply, angled'in resim kısmı, levels_points, finish, crop_preview,
+  from_preview, auto_crop, save_pages) kasıtlı olarak A2/A3'e bırakıldı — core'da yalnızca saf
+  matematik/mantık var. `Timestamp` Python'un `datetime`'ına karşılık: core'da saat kaynağı yok
+  (dış bağımlılık yasağı), çağıran taraf (ileride `scanplus-device`/`-app`) `GetLocalTime`'dan
+  doldurup verir.
+  `tools/karsilastir_core.py` + `crates/scanplus-core/examples/dump_core.rs` → `FARK YOK (11804 vaka)`.
+  Testler modül içi `#[cfg(test)]` (diğer crate'lerdeki `tests/*.rs` yerine; aynı davranışı
+  kapsıyor, iskelet daha küçük kaldığı için ayrı dosyaya bölünmedi).
 - Yabancı agent'lar aynı klasörde çalışıyor: commit'te `git add` yalnızca kendi dosyalarınla;
   avare işlerinin dosyalarına (`crates/scanplus-print`, `crates/scanplus-canon`, `tools/`) dokunma.
-- Sıradaki: A1 (aşağıda). AV-2 ve AV-3 boşta; kullanıcı yabancı agent'a verebilir.
+- Sıradaki: A2 (aşağıda). Yeni avare iş yok; AV-1/2/3 bitti.
 
 ## Avare işler (yabancı agent'lar)
 
@@ -76,6 +93,8 @@ Ayrıntı ve kurallar: `docs/avare.md`. Ajana yazılacak: «`docs/avare.md`'yi o
   n-up, kopya sırası, baskı pikseli), `tools/karsilastir_yazdirma.py` → `FARK YOK (3840 vaka)`.
 - 2026-10-25 · AV-3 (yabancı agent): `scanplus-canon` protokolünün saf kısmı (komut paketleri,
   CanonError, model tablosu, tarama parametreleri), `tools/karsilastir_canon.py` → `FARK YOK (791 vaka)`.
+- 2026-10-25 · A1: `scanplus-core` çekirdek modelleri (model, rulers, process'in resimsiz kısmı,
+  session, output), `tools/karsilastir_core.py` → `FARK YOK (11804 vaka)`.
 
 ## Kullanıcı kararları
 

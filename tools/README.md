@@ -34,3 +34,8 @@ kopyalar ve yazdırma çözünürlüğü kombinasyonlarını karşılaştırır;
 `python tools/karsilastir_canon.py` Canon protokolünün saf kısmını karşılaştırır: komut paketleri, cevap denetimi,
 tarama parametreleri, düzlemsel satırlar, model tablosu ve blok okuma. Python tarafı gerçek `canon_iclass`
 kodunu sahte bir porttan çalıştırır; beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
+
+`python tools/karsilastir_core.py` `scanplus-core`'un görüntüsüz kısmını karşılaştırır: `Rect` piksel/kırpma,
+`dpi_text`, `Ruler` geometrisi ve etiketi, `tone_curve`/`clip_points`/`stretch`, ince döndürme (`angled_size`,
+`angled_point`, `unangled_point`, `normal_angle`, `turn_to`), `turned_right`/`turned_left`/`flipped_upside_down`/
+`oriented`, `ScanSettings.request`, `estimated_size`, `stamp_name`; beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
