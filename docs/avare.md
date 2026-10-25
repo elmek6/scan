@@ -71,20 +71,6 @@ listedeki ilk `Durum: boş` işi al. Bir oturumda **tek iş**.
 
 ## İşler
 
-### AV-2: `scanplus-print`: yazdırma yerleşimi · orta · Durum: alındı (AV-2)
-
-Python: `src/scanit/core/printing.py` (Qt'siz), `tests/test_printing.py`'nin Qt'siz üç testi
-(`test_select_scans`, `test_real_size_and_scaling`, `test_n_up_copies_and_print_pixels`).
-Hepsi taşınır: `RangeMode`, `Scaling`, `PrintOptions`, `Placement`, `Sheet`, `size_points`,
-`select_pages`, `grid`, `place`, `layout`, `with_copies`, `print_pixels`, `fmt_mm`.
-Başlangıç olarak `PDF Touch+\crates\pdftouch-print\src\lib.rs` kopyalanıp ScanIt'in farklarına
-göre uyarlanır (ScanIt'in `printing.py`'si PDFTouch'tan geldi ama sayfa yerine tarama ve dpi'ı var:
-farkları satır satır karşılaştır). Kopyalanan dosyanın başına kaynak notu yaz.
-Karşılaştırma: `tools/karsilastir_yazdirma.py`: tarama sayısı × aralık kipi × ölçek × n-up ×
-kenar boşluğu × kopya çarpımı; float'lar ham bit (`f64::to_bits`) ya da 6 hane ile karşılaştırılır.
-**Dokunulacak:** `crates/scanplus-print/src/**`, `crates/scanplus-print/tests/**`,
-`crates/scanplus-print/examples/**`, `tools/karsilastir_yazdirma.py`, `tools/README.md` (yalnızca "Betikler" altına kendi paragrafın, Edit ile), `docs/avare.md`.
-
 ### AV-3: `scanplus-canon`: protokolün saf kısmı · orta · Durum: boş
 
 Python: `src/scanit/core/canon_iclass.py` (yalnızca cihaza dokunmayan kısım),

@@ -27,3 +27,6 @@ sonucu** veriyor mu? Her betik iki tarafı da çalıştırıp çıktıları sat�
 
 `python tools/karsilastir_ayarlar.py` üç Python enum'undaki bütün anahtar adlarını Rust dökümcüsüyle
 karşılaştırır; beklenen çıktı `FARK YOK (<n> anahtar)` biçimindedir.
+
+`python tools/karsilastir_yazdirma.py` yazdırma seçimi, ölçekleme, n-up yerleşimi, kenar boşlukları,
+kopyalar ve yazdırma çözünürlüğü kombinasyonlarını karşılaştırır; beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
