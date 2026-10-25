@@ -1,0 +1,18 @@
+# Rust build output
+/target/
+# Cargo.lock is committed on purpose: this is an application, versions stay pinned.
+
+# Editor / OS
+.vscode/
+*.pdb
+Thumbs.db
+
+# Shortcuts made by Derle.bat
+*.lnk
+
+# Real scans may be personal: they never enter the repository
+/ss/
+/crates/*/tests/data/
+
+# Python cache (tools/ scripts)
+__pycache__/
