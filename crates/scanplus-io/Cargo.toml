@@ -8,6 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "tiff"] }
+miniz_oxide = "0.9.1"
+pdf-writer = "0.15.0"
+png = "0.18.1"
+scanplus-core = { path = "../scanplus-core" }
+scanplus-raster = { path = "../scanplus-raster" }
+tiff = { version = "0.11.3", features = ["fax"] }
 
 [lints]
 workspace = true

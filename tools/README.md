@@ -39,3 +39,9 @@ kodunu sahte bir porttan çalıştırır; beklenen çıktı `FARK YOK (<n> vaka)
 `dpi_text`, `Ruler` geometrisi ve etiketi, `tone_curve`/`clip_points`/`stretch`, ince döndürme (`angled_size`,
 `angled_point`, `unangled_point`, `normal_angle`, `turn_to`), `turned_right`/`turned_left`/`flipped_upside_down`/
 `oriented`, `ScanSettings.request`, `estimated_size`, `stamp_name`; beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
+
+`python tools/karsilastir_raster.py` `scanplus-raster`'ı karşılaştırır: renk dönüşümü, ters, renk dengesi,
+seviyeler/parlaklık/kontrast/gama, eşik, bütün-tur döndürme, otomatik kırpma, demo sayfası (hepsi piksel
+piksel, SHA-256 ile); Gauss bulanıklaştırma/keskinleştirme/ince döndürme (bicubic)/LANCZOS yeniden ölçekleme
+kapsam dışı (gerçek evrişimle yazıldı, Pillow'un kutu-bulanıklaştırma yaklaşımıyla bit-bir aynı değil,
+`ASAMALAR.md > Bilinen sapmalar`). Beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
