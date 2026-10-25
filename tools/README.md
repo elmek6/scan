@@ -30,3 +30,7 @@ karşılaştırır; beklenen çıktı `FARK YOK (<n> anahtar)` biçimindedir.
 
 `python tools/karsilastir_yazdirma.py` yazdırma seçimi, ölçekleme, n-up yerleşimi, kenar boşlukları,
 kopyalar ve yazdırma çözünürlüğü kombinasyonlarını karşılaştırır; beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
+
+`python tools/karsilastir_canon.py` Canon protokolünün saf kısmını karşılaştırır: komut paketleri, cevap denetimi,
+tarama parametreleri, düzlemsel satırlar, model tablosu ve blok okuma. Python tarafı gerçek `canon_iclass`
+kodunu sahte bir porttan çalıştırır; beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.

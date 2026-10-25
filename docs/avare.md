@@ -71,24 +71,6 @@ listedeki ilk `Durum: boş` işi al. Bir oturumda **tek iş**.
 
 ## İşler
 
-### AV-3: `scanplus-canon`: protokolün saf kısmı · orta · Durum: alındı (AV-3)
-
-Python: `src/scanit/core/canon_iclass.py` (yalnızca cihaza dokunmayan kısım),
-`tests/test_canon.py` (`test_command_packet`, `test_answer_check`, `test_scan_param_block`,
-`test_planar_to_rgb`). Taşınacaklar: `Cmd` ve `Status` enum'ları (değerleriyle), `Model`
-(bilinen cihazlar: VID/PID, ad, yatak ölçüsü, dpi'lar; struct sabitleri), `checksum`,
-`make_command`, `check_answer` (hata `enum CanonError { Busy, BadAnswer(..) , .. }` ile, panik
-yok), `scan_param_block`, `planar_to_rgb` (düzlemsel RRGGBB satırları → iç içe RGB baytları,
-`Vec<u8>`), satır genişliğinin 32'nin katına yuvarlanması gibi yardımcılar.
-`Session` (uyandırma, BUSY bekleme, tarama döngüsü) ve `usbscan.py` **bu işe girmez**: bir
-`Port` trait'i gerektiriyor, ana oturum yapacak. Kod kopyalamak yasak olan SANE'e bakma; tek
-kaynak Python dosyası.
-Karşılaştırma: `tools/karsilastir_canon.py`: her komut × birkaç veri bloğu için `make_command`
-baytları (hex), `scan_param_block` dpi × alan × renk çarpımı (hex), bozuk/iyi cevaplar için
-`check_answer` sonucu, rastgele (sabit tohumlu) düzlemsel veri için `planar_to_rgb`.
-**Dokunulacak:** `crates/scanplus-canon/src/**`, `crates/scanplus-canon/tests/**`,
-`crates/scanplus-canon/examples/**`, `tools/karsilastir_canon.py`, `tools/README.md` (yalnızca "Betikler" altına kendi paragrafın, Edit ile), `docs/avare.md`.
-
 ## Takıldı
 
 (boş)
