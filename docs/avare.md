@@ -71,7 +71,7 @@ listedeki ilk `Durum: boş` işi al. Bir oturumda **tek iş**.
 
 ## İşler
 
-### AV-1: `scanplus-settings`: ayar anahtarları · kolay · Durum: alındı (AV-1)
+### AV-1: `scanplus-settings`: ayar anahtarları · kolay · Durum: bitti
 
 Python: `src/scanit/ui/settings.py`, `tests/test_settings.py` (`test_key_names_and_old_values`).
 Üç enum: `Setting`, `AdjustSetting`, `PrintSetting`; Python'daki üyelerin hepsi, aynı sırada.

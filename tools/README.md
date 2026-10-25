@@ -1,0 +1,29 @@
+# tools: Python ile karşılaştırma betikleri
+
+Geçişin güvenlik ağı: Rust çekirdeği Python ScanIt'in çekirdeğiyle **aynı vakalarda aynı
+sonucu** veriyor mu? Her betik iki tarafı da çalıştırıp çıktıları satır satır karşılaştırır.
+
+## Biçim (her betik buna uyar)
+
+- Ad: `tools/karsilastir_<alan>.py`; Rust tarafı `crates/<crate>/examples/dump_<alan>.rs`.
+- Python tarafı ScanIt'i yalnızca **okur**: betiğin başında
+  ```python
+  import sys
+  sys.dont_write_bytecode = True          # Python klasörüne __pycache__ yazılmasın
+  sys.path.insert(0, r'C:\DEPO-1\FIXED\pl\Phyton\ScanIt\src')
+  ```
+  Qt'ye (PySide6) bağlı modül içe aktarılmaz; gerekiyorsa o vaka karşılaştırmaya girmez ve
+  nedeni betiğin başındaki "sözleşmeler" yorumuna yazılır.
+- Vakalar betikte üretilir (çarpım ya da sabit tohumlu rastgele) ve Rust dökümcüsüne stdin'den
+  satır satır verilir: `cargo run -q -p <crate> --example dump_<alan>`.
+- Çıktı satırı: vaka numarası + sonuç. Float **ham bit** (`f64::to_bits` / `struct.pack('<d')`)
+  ya da betikte yazan sabit hane sayısıyla; bayt dizileri hex; resimler piksel baytlarının
+  SHA-256'sı ya da en büyük piksel farkı.
+- Son satır: `FARK YOK (<n> vaka)` ya da ilk 20 fark + `<k> FARK`. Bilinen sapma varsa ayrıca
+  sayılır ve `GERCEK FARK YOK` basılır; sapma `ASAMALAR.md > Bilinen sapmalar`'da yazılıdır.
+- Geçici dosyalar scratchpad'e (ya da `tempfile`), depoya değil. Gerçek tarama görüntüsü yok.
+
+## Betikler
+
+`python tools/karsilastir_ayarlar.py` üç Python enum'undaki bütün anahtar adlarını Rust dökümcüsüyle
+karşılaştırır; beklenen çıktı `FARK YOK (<n> anahtar)` biçimindedir.
