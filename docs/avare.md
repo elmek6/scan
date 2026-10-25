@@ -71,7 +71,7 @@ listedeki ilk `Durum: boş` işi al. Bir oturumda **tek iş**.
 
 ## İşler
 
-### AV-3: `scanplus-canon`: protokolün saf kısmı · orta · Durum: boş
+### AV-3: `scanplus-canon`: protokolün saf kısmı · orta · Durum: alındı (AV-3)
 
 Python: `src/scanit/core/canon_iclass.py` (yalnızca cihaza dokunmayan kısım),
 `tests/test_canon.py` (`test_command_packet`, `test_answer_check`, `test_scan_param_block`,
