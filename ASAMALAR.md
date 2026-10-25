@@ -1,7 +1,7 @@
 # Scan+ — aşamalar ve durum
 
 > **Şu an:** A0 bitti ✅ · **Sıradaki:** A1 (çekirdek modeller)
-> **İlerleme:** `█░░░░░░░░░░░` 1 / 12 aşama · ~2 / 56 saat (B8 isteğe bağlı, sayılmadı) · avare: AV-1 bitti
+> **İlerleme:** `█░░░░░░░░░░░` 1 / 12 aşama · ~2 / 56 saat (B8 isteğe bağlı, sayılmadı) · avare: AV-1, AV-2, AV-3 bitti
 > Son güncelleme: 2026-10-25
 
 Yeni oturuma yazılacak tek cümle: «`ASAMALAR.md`'yi oku ve "Sıradaki iş"ten devam et.»
@@ -62,8 +62,8 @@ Ayrıntı ve kurallar: `docs/avare.md`. Ajana yazılacak: «`docs/avare.md`'yi o
 | İş | Konu | Zorluk | Durum |
 |---|---|---|---|
 | AV-1 | `scanplus-settings`: ayar anahtarları | kolay | **bitti** (`f8506e2`, `FARK YOK (40 anahtar)`) |
-| AV-2 | `scanplus-print`: yazdırma yerleşimi | orta | boş |
-| AV-3 | `scanplus-canon`: protokolün saf kısmı | orta | boş |
+| AV-2 | `scanplus-print`: yazdırma yerleşimi | orta | **bitti** (`226e26e`, `FARK YOK (3840 vaka)`) |
+| AV-3 | `scanplus-canon`: protokolün saf kısmı | orta | **bitti** (`48cd35b`, `FARK YOK (791 vaka)`) |
 
 ## Biten işler (tek satır; ayrıntı commit'te)
 
@@ -72,6 +72,10 @@ Ayrıntı ve kurallar: `docs/avare.md`. Ajana yazılacak: «`docs/avare.md`'yi o
   avare kuralları, FatCow ikonları + program ikonu, boş Slint penceresi. Pencere açıldı (kullanıcı gördü).
 - 2026-10-25 · AV-1 (yabancı agent): `scanplus-settings` anahtarları + değer okuyucuları,
   `tools/karsilastir_ayarlar.py` → `FARK YOK (40 anahtar)` (ana oturumda yeniden çalıştırıldı).
+- 2026-10-25 · AV-2 (yabancı agent): `scanplus-print` yazdırma yerleşimi (gerçek boyut/ölçek,
+  n-up, kopya sırası, baskı pikseli), `tools/karsilastir_yazdirma.py` → `FARK YOK (3840 vaka)`.
+- 2026-10-25 · AV-3 (yabancı agent): `scanplus-canon` protokolünün saf kısmı (komut paketleri,
+  CanonError, model tablosu, tarama parametreleri), `tools/karsilastir_canon.py` → `FARK YOK (791 vaka)`.
 
 ## Kullanıcı kararları
 
