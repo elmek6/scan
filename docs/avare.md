@@ -71,7 +71,7 @@ listedeki ilk `Durum: boş` işi al. Bir oturumda **tek iş**.
 
 ## İşler
 
-### AV-2: `scanplus-print`: yazdırma yerleşimi · orta · Durum: boş
+### AV-2: `scanplus-print`: yazdırma yerleşimi · orta · Durum: alındı (AV-2)
 
 Python: `src/scanit/core/printing.py` (Qt'siz), `tests/test_printing.py`'nin Qt'siz üç testi
 (`test_select_scans`, `test_real_size_and_scaling`, `test_n_up_copies_and_print_pixels`).
