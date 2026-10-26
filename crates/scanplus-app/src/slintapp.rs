@@ -29,6 +29,7 @@ use crate::gesture::{Gestures, Outcome, PressMode};
 use crate::icons::icon_image;
 use crate::menu::{self, CardCommand};
 use crate::render;
+use crate::savepage::{self, SaveForm, SaveTab, SaveTarget, SettingsForm, TIFF_ALL};
 use crate::saving::{self, SaveChoice, SaveOptions};
 use crate::scan::{self, DpiMenuLine, PrescanMode};
 use crate::scanjob::ScanJob;
@@ -164,6 +165,8 @@ struct AppState {
     /// What the Filter section showed last, to tell which of its settings was changed.
     filter_shown: (bool, Sharpen),
     folder: PathBuf,
+    /// The cards the open Save page saves; `None` while it is closed.
+    save_target: Option<SaveTarget>,
     view: Option<ViewSig>,
     /// The shown scan, finished at the view's size, before its rulers are drawn in.
     view_base: Option<Arc<Picture>>,
@@ -254,6 +257,8 @@ fn say(window: &MainWindow, text: &str) {
 enum Ask {
     /// Only OK (a message).
     Ok,
+    /// Only OK, a message that is not a warning.
+    Info,
     /// Yes or No.
     YesNo,
     /// Save (Yes), Discard (No) or Cancel.
@@ -272,14 +277,14 @@ enum Answer {
 /// main window waits for the answer). The state must not be locked while it is open.
 fn ask(window: &MainWindow, text: &str, buttons: Ask) -> Answer {
     let rfd_buttons = match buttons {
-        Ask::Ok => rfd::MessageButtons::Ok,
+        Ask::Ok | Ask::Info => rfd::MessageButtons::Ok,
         Ask::YesNo => rfd::MessageButtons::YesNo,
         // Windows' own message box keeps its Yes / No / Cancel: the question says what they do
         Ask::SaveDiscardCancel => rfd::MessageButtons::YesNoCancel,
     };
     let level = match buttons {
         Ask::Ok => rfd::MessageLevel::Warning,
-        Ask::YesNo | Ask::SaveDiscardCancel => rfd::MessageLevel::Info,
+        Ask::Info | Ask::YesNo | Ask::SaveDiscardCancel => rfd::MessageLevel::Info,
     };
     let result = rfd::MessageDialog::new()
         .set_title("Scan+")
@@ -574,6 +579,9 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
             }
         }
         Action::DeleteSelected => delete_selected(window, state),
+        Action::Save => open_save_page(window, state, SaveTarget::Listed),
+        Action::Settings => open_settings(window, state),
+        Action::About => about(window),
         Action::Close => close_session(window, state),
         Action::AddPictures => add_files(window, state, None),
         Action::OpenOutputFolder => open_folder(window, state),
@@ -1637,6 +1645,11 @@ fn refresh_cards(window: &MainWindow, state: &SharedState) {
     window.set_group_items(ModelRc::new(VecModel::from(groups)));
     window.set_group_index(session.filter_index() as i32);
     window.set_group_enabled(!session.batches().is_empty());
+    let saving = st.save_target.is_some();
+    drop(st);
+    if saving {
+        update_save_page(window, state);
+    }
 }
 
 /// Everything that shows the session: the cards, the middle view and the commands.
@@ -1740,7 +1753,8 @@ fn card_command(window: &MainWindow, state: &SharedState, key: CardKey, command:
                 add_files(window, state, Some(b));
             }
         }
-        CardCommand::Save | CardCommand::Print => {
+        CardCommand::Save => open_save_page(window, state, SaveTarget::One(key)),
+        CardCommand::Print => {
             log_line(&format!("card command not here yet: {command:?}"));
         }
     }
@@ -1895,19 +1909,18 @@ fn save_cards(
     state: &SharedState,
     keys: &[CardKey],
     choice: SaveChoice,
+    options: &SaveOptions,
+    path: Option<&std::path::Path>,
 ) -> bool {
-    let (items, options) = {
+    let items = {
         let st = lock(state);
         let adjust = preview_adjust(window, &st);
-        (
-            saving::outputs(&st.session, keys, &adjust),
-            st.save_options(),
-        )
+        saving::outputs(&st.session, keys, &adjust)
     };
     if items.is_empty() {
         return false;
     }
-    match saving::save(&items, choice, &options, None) {
+    match saving::save(&items, choice, options, path) {
         Ok(written) => {
             let scans: Vec<ScanKey> = items.iter().filter_map(|o| o.scan).collect();
             lock(state).session.mark_saved(&scans);
@@ -1924,6 +1937,284 @@ fn save_cards(
             false
         }
     }
+}
+
+// ------------------------------------------------------------------ the Save page
+
+/// The cards a Save page for `target` saves, in order.
+fn save_keys(session: &Session, target: SaveTarget) -> Vec<CardKey> {
+    match target {
+        SaveTarget::Listed => session.selected_keys(),
+        SaveTarget::One(key) => vec![key],
+    }
+}
+
+/// Shows the Save page in the middle, for the ticked cards (or all listed) or one card
+/// (ScanIt's own `save_dialog` / `save_one`); the list then only takes ticks.
+fn open_save_page(window: &MainWindow, state: &SharedState, target: SaveTarget) {
+    let form = {
+        let mut st = lock(state);
+        if save_keys(&st.session, target).is_empty() {
+            return;
+        }
+        st.save_target = Some(target);
+        let options = st.save_options();
+        let choice = st
+            .store
+            .text(Setting::SaveChoice)
+            .and_then(|t| SaveChoice::parse(&t))
+            .unwrap_or(SaveChoice::PdfOne);
+        SaveForm::start(
+            choice,
+            &options.folder,
+            options.jpeg_quality,
+            options.tiff_compression,
+        )
+    };
+    window.set_save_tab(form.tab.index() as i32);
+    window.set_save_pdf_one(form.pdf_one);
+    window.set_save_tiff_one(form.tiff_one);
+    window.set_save_quality(i32::from(form.quality));
+    window.set_save_tiff_index(TIFF_ALL.iter().position(|t| *t == form.tiff).unwrap_or(1) as i32);
+    window.set_save_folder(form.folder.as_str().into());
+    window.set_save_visible(true);
+    window.set_cards_locked(true);
+    window.set_view_label("".into());
+    update_save_page(window, state);
+}
+
+/// What the Save page's boxes hold now.
+fn save_form(window: &MainWindow) -> SaveForm {
+    SaveForm {
+        tab: SaveTab::ALL
+            .get(window.get_save_tab().max(0) as usize)
+            .copied()
+            .unwrap_or(SaveTab::Pdf),
+        pdf_one: window.get_save_pdf_one(),
+        tiff_one: window.get_save_tiff_one(),
+        quality: window.get_save_quality().clamp(10, 100) as u8,
+        tiff: TIFF_ALL
+            .get(window.get_save_tiff_index().max(0) as usize)
+            .copied()
+            .unwrap_or(TiffCompression::Lzw),
+        folder: window.get_save_folder().to_string(),
+    }
+}
+
+/// The Save page's line about which scans, and the files it will write (ScanIt's own
+/// `show_save_counts` / `show_files`).
+fn update_save_page(window: &MainWindow, state: &SharedState) {
+    let form = save_form(window);
+    let (which, names) = {
+        let st = lock(state);
+        let Some(target) = st.save_target else {
+            return;
+        };
+        let keys = save_keys(&st.session, target);
+        let names = saving::output_names(&st.session, &keys);
+        let which = match target {
+            SaveTarget::One(_) => {
+                format!("Saves {} only.", names.first().map_or("", String::as_str))
+            }
+            SaveTarget::Listed => {
+                savepage::which_text(st.session.ticked().len(), st.session.listed().len())
+            }
+        };
+        (which, names)
+    };
+    let paths = form.paths(&names);
+    const SHOWN: usize = 6;
+    let mut lines: Vec<slint::SharedString> = paths
+        .iter()
+        .take(SHOWN)
+        .filter_map(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned().into())
+        })
+        .collect();
+    if paths.len() > SHOWN {
+        lines.push(format!("... and {} more", paths.len() - SHOWN).into());
+    }
+    window.set_save_which(which.into());
+    window.set_save_files_label(savepage::files_label(paths.len()).into());
+    window.set_save_files(ModelRc::new(VecModel::from(lines)));
+    window.set_save_as_enabled(paths.len() == 1);
+}
+
+/// Closes the Save page; the view comes back.
+fn close_save_page(window: &MainWindow, state: &SharedState) {
+    {
+        let mut st = lock(state);
+        st.save_target = None;
+        st.view = None;
+    }
+    window.set_save_visible(false);
+    window.set_cards_locked(false);
+    refresh_session(window, state);
+}
+
+/// Save (or Save As, with `path`): remembers the page's choices and writes the files; the page
+/// closes when something was written (ScanIt's own `on_save_requested`).
+fn save_go(window: &MainWindow, state: &SharedState, path: Option<&std::path::Path>) {
+    let form = save_form(window);
+    let choice = form.choice();
+    let (keys, options) = {
+        let mut st = lock(state);
+        let Some(target) = st.save_target else {
+            return;
+        };
+        let folder = form.folder();
+        if !folder.as_os_str().is_empty() {
+            st.folder = folder;
+        }
+        st.store.put_text(Setting::SaveChoice, choice.stored_name());
+        st.store
+            .put_text(Setting::JpegQuality, &form.quality.to_string());
+        st.store
+            .put_text(Setting::TiffCompression, saving::tiff_name(form.tiff));
+        let folder = st.folder.to_string_lossy().into_owned();
+        st.store.put_text(Setting::Folder, &folder);
+        let options = SaveOptions {
+            folder: st.folder.clone(),
+            jpeg_quality: form.quality,
+            tiff_compression: form.tiff,
+        };
+        (save_keys(&st.session, target), options)
+    };
+    if save_cards(window, state, &keys, choice, &options, path) {
+        close_save_page(window, state);
+    }
+}
+
+/// Save As: Windows' own Save window for the one file the page would write.
+fn save_as(window: &MainWindow, state: &SharedState) {
+    let form = save_form(window);
+    let names = {
+        let st = lock(state);
+        let Some(target) = st.save_target else {
+            return;
+        };
+        saving::output_names(&st.session, &save_keys(&st.session, target))
+    };
+    let paths = form.paths(&names);
+    let [only] = paths.as_slice() else {
+        return;
+    };
+    let file_type = form.choice().file_type();
+    let ext = file_type.extension();
+    let mut dialog = rfd::FileDialog::new()
+        .set_title("Save As")
+        .add_filter(file_type.label(), &[ext.trim_start_matches('.')])
+        .set_parent(&window.window().window_handle());
+    if let Some(folder) = only.parent() {
+        dialog = dialog.set_directory(folder);
+    }
+    if let Some(name) = only.file_name() {
+        dialog = dialog.set_file_name(name.to_string_lossy());
+    }
+    let Some(mut path) = dialog.save_file() else {
+        return;
+    };
+    let has_ext = path.extension().is_some_and(|e| {
+        e.to_string_lossy()
+            .eq_ignore_ascii_case(ext.trim_start_matches('.'))
+    });
+    if !has_ext {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(ext);
+        path.set_file_name(name);
+    }
+    save_go(window, state, Some(&path));
+}
+
+/// Windows' own folder window, starting at `start`.
+fn pick_folder(window: &MainWindow, start: &str) -> Option<String> {
+    let mut dialog = rfd::FileDialog::new()
+        .set_title("Save Scans To")
+        .set_parent(&window.window().window_handle());
+    if !start.trim().is_empty() {
+        dialog = dialog.set_directory(start.trim());
+    }
+    dialog
+        .pick_folder()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+// ------------------------------------------------------------------ Settings and About
+
+/// File > Settings: the program's few global options (ScanIt's own `settings_dialog`).
+fn open_settings(window: &MainWindow, state: &SharedState) {
+    let st = lock(state);
+    let options = st.save_options();
+    window.set_settings_remember(st.store.flag(Setting::RememberResolution, false));
+    window.set_settings_folder(st.folder.to_string_lossy().as_ref().into());
+    window.set_settings_quality(i32::from(options.jpeg_quality.clamp(10, 100)));
+    window.set_settings_tiff(
+        TIFF_ALL
+            .iter()
+            .position(|t| *t == options.tiff_compression)
+            .unwrap_or(1) as i32,
+    );
+    window.set_settings_percent(format!("{:.2}", st.ruler_percent).into());
+    drop(st);
+    window.set_settings_visible(true);
+}
+
+fn settings_done(window: &MainWindow, state: &SharedState, ok: bool) {
+    if !ok {
+        window.set_settings_visible(false);
+        return;
+    }
+    let Some(percent) = SettingsForm::parse_percent(&window.get_settings_percent()) else {
+        say(window, "The Percentage is not a number, e.g. 100.20");
+        return;
+    };
+    let form = SettingsForm {
+        remember_resolution: window.get_settings_remember(),
+        folder: window.get_settings_folder().trim().to_owned(),
+        quality: window.get_settings_quality().clamp(10, 100) as u8,
+        tiff: TIFF_ALL
+            .get(window.get_settings_tiff().max(0) as usize)
+            .copied()
+            .unwrap_or(TiffCompression::Lzw),
+        ruler_percent: percent,
+    };
+    {
+        let mut st = lock(state);
+        if !form.folder.is_empty() {
+            st.folder = PathBuf::from(&form.folder);
+        }
+        let folder = st.folder.to_string_lossy().into_owned();
+        st.store.put_text(Setting::Folder, &folder);
+        st.store
+            .put_text(Setting::JpegQuality, &form.quality.to_string());
+        st.store
+            .put_text(Setting::TiffCompression, saving::tiff_name(form.tiff));
+        st.store
+            .put_flag(Setting::RememberResolution, form.remember_resolution);
+        if (form.ruler_percent - st.ruler_percent).abs() > f64::EPSILON {
+            // rulers drawn from now on; old ones stay
+            st.ruler_percent = form.ruler_percent;
+            st.new_ruler = default_ruler(form.ruler_percent);
+            st.store
+                .put_text(Setting::RulerPercent, &format!("{:.2}", form.ruler_percent));
+        }
+    }
+    window.set_settings_visible(false);
+}
+
+/// Help > About (ScanIt's own `about`).
+fn about(window: &MainWindow) {
+    ask(
+        window,
+        &format!(
+            "Scan+ {}\nA simple scanning program for Windows.\n\n\
+             Icons: FatCow Farm-Fresh Web Icons, fatcow.com/free-icons (CC BY 3.0).\n\
+             Interface: Slint (slint.dev).",
+            env!("CARGO_PKG_VERSION")
+        ),
+        Ask::Info,
+    );
 }
 
 /// Whether the list may be emptied: nothing unsaved, or the person saved it as one PDF or
@@ -1945,7 +2236,8 @@ Yes: save them, No: leave them unsaved, Cancel: go back.",
     ) {
         Answer::Yes => {
             let keys: Vec<CardKey> = unsaved.into_iter().map(CardKey::Scan).collect();
-            save_cards(window, state, &keys, SaveChoice::PdfOne)
+            let options = lock(state).save_options();
+            save_cards(window, state, &keys, SaveChoice::PdfOne, &options, None)
         }
         Answer::No => true,
         Answer::Cancel => false,
@@ -2413,6 +2705,7 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         mirror: false,
         filter_shown: (false, Sharpen::None),
         folder,
+        save_target: None,
         view: None,
         view_base: None,
         view_scale: 1.0,
@@ -2710,6 +3003,9 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
             let Some(window) = weak.upgrade() else {
                 return;
             };
+            if lock(&state).save_target.is_some() {
+                return;
+            }
             if let Some(key) = card_at(&state, index) {
                 lock(&state).session.click(key, ctrl);
                 refresh_session(&window, &state);
@@ -2819,6 +3115,40 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
                 say(&window, "Moved: Save and Print follow the new order.");
             }
             refresh_session(&window, &state);
+        });
+    }
+
+    // ------------------------------------------------------- Save page and Settings
+    window.set_tiff_items(ModelRc::new(VecModel::from(
+        TIFF_ALL
+            .iter()
+            .map(|t| slint::SharedString::from(t.label()))
+            .collect::<Vec<_>>(),
+    )));
+    on!(window, state, on_save_changed, |w, s| update_save_page(
+        &w, s
+    ));
+    on!(window, state, on_save_go, |w, s| save_go(&w, s, None));
+    on!(window, state, on_save_as, |w, s| save_as(&w, s));
+    on!(window, state, on_save_cancel, |w, s| close_save_page(&w, s));
+    on!(window, state, on_save_browse, |w, s| {
+        if let Some(folder) = pick_folder(&w, &w.get_save_folder()) {
+            w.set_save_folder(folder.into());
+            update_save_page(&w, s);
+        }
+    });
+    on!(window, state, on_settings_browse, |w, _s| {
+        if let Some(folder) = pick_folder(&w, &w.get_settings_folder()) {
+            w.set_settings_folder(folder.into());
+        }
+    });
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_settings_done(move |ok| {
+            if let Some(window) = weak.upgrade() {
+                settings_done(&window, &state, ok);
+            }
         });
     }
 

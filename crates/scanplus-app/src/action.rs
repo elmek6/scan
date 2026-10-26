@@ -243,12 +243,11 @@ impl Action {
     #[must_use]
     pub fn availability(self) -> Availability {
         match self {
-            Self::Save => Availability::Stage(Stage::Save),
             Self::Print => Availability::Stage(Stage::Print),
-            Self::Settings => Availability::Stage(Stage::Save),
-            // no dialog window exists yet to show it in (FormDialog comes with B5)
-            Self::About => Availability::Stage(Stage::Save),
             Self::FindScanners
+            | Self::Save
+            | Self::Settings
+            | Self::About
             | Self::Exit
             | Self::Prescan
             | Self::Abort
@@ -332,8 +331,8 @@ mod tests {
         assert_eq!(Action::Prescan.availability(), Availability::Ready);
         assert_eq!(Action::Abort.availability(), Availability::Ready);
         assert!(matches!(
-            Action::About.availability(),
-            Availability::Stage(_)
+            Action::Print.availability(),
+            Availability::Stage(Stage::Print)
         ));
         // the group and card commands arrived with B3
         assert_eq!(Action::ScanCropBox.availability(), Availability::Ready);

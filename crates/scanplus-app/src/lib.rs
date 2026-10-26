@@ -10,6 +10,7 @@ pub mod gesture;
 mod icons;
 pub mod menu;
 mod render;
+pub mod savepage;
 pub mod saving;
 pub mod scan;
 mod scanjob;

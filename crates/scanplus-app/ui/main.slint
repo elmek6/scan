@@ -3,7 +3,7 @@
 // The three-column shell, the icons and the measurements are ScanIt's own (main_window.py),
 // taken over as-is rather than redrawn from scratch.
 
-import { ComboBox, CheckBox, Slider, SpinBox, Button, ScrollView, LineEdit } from "std-widgets.slint";
+import { ComboBox, CheckBox, Slider, SpinBox, Button, ScrollView, LineEdit, TabWidget } from "std-widgets.slint";
 
 /// The look, close to ScanIt's own Fusion/Windows palette.
 export global Colors {
@@ -513,6 +513,50 @@ component DpiLines inherits Rectangle {
     }
 }
 
+/// A round choice among a few (Qt's `QRadioButton`): Slint's own widgets have none.
+component Radio inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback clicked();
+    height: 22px;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 15px;
+            height: 15px;
+            border-radius: 7.5px;
+            border-width: 1px;
+            border-color: touch.has-hover ? Colors.hover-edge : Colors.button-edge;
+            background: Colors.panel;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: Colors.accent;
+                visible: root.checked;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: Colors.text;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+}
+
 /// The bar between the settings column (or the session panel) and the middle view: dragging it
 /// changes `size`, the width of the panel that lies on the `panel-left` side of it.
 component ColumnSplitter inherits Rectangle {
@@ -722,6 +766,36 @@ export component MainWindow inherits Window {
     in property <string> number-label;
     in-out property <string> number-text;
     callback number-done(bool);
+    // the Save page, in the middle instead of the view
+    in property <bool> save-visible;
+    in property <string> save-which;
+    in-out property <int> save-tab;
+    in-out property <bool> save-pdf-one: true;
+    in-out property <bool> save-tiff-one;
+    in-out property <int> save-quality: 90;
+    in property <[string]> tiff-items;
+    in-out property <int> save-tiff-index;
+    in-out property <string> save-folder;
+    in property <string> save-files-label: "Files:";
+    in property <[string]> save-files;
+    in property <bool> save-as-enabled;
+    callback save-changed();
+    callback save-browse();
+    callback save-go();
+    callback save-as();
+    callback save-cancel();
+    changed save-tab => {
+        root.save-changed();
+    }
+    // File > Settings, a layer over the window
+    in property <bool> settings-visible;
+    in-out property <bool> settings-remember;
+    in-out property <string> settings-folder;
+    in-out property <int> settings-quality: 90;
+    in-out property <int> settings-tiff;
+    in-out property <string> settings-percent;
+    callback settings-browse();
+    callback settings-done(bool);
     // the shown scan: the mouse in fractions of the picture, the view's scale, Delete / Escape
     callback view-press(float, float, bool, float);
     callback view-move(float, float, bool);
@@ -1200,7 +1274,246 @@ export component MainWindow inherits Window {
                     Rectangle {
                         vertical-stretch: 1;
                         background: #a0a0a0;
+                        if root.save-visible: Rectangle {
+                            background: #6e6e6e;
+                            Rectangle {
+                                x: (parent.width - self.width) / 2;
+                                y: 40px;
+                                width: min(640px, parent.width - 48px);
+                                height: save-box.preferred-height;
+                                background: Colors.window;
+                                border-width: 1px;
+                                border-color: #3c3c3c;
+                                border-radius: 6px;
+                                save-box := VerticalLayout {
+                                    padding-left: 20px;
+                                    padding-right: 20px;
+                                    padding-top: 16px;
+                                    padding-bottom: 16px;
+                                    spacing: 10px;
+                                    Text {
+                                        text: "Save Scans";
+                                        font-size: 16px;
+                                        font-weight: 700;
+                                        color: Colors.text;
+                                    }
+
+                                    Text {
+                                        text: root.save-which;
+                                        color: Colors.text;
+                                    }
+
+                                    TabWidget {
+                                        height: 130px;
+                                        current-index <=> root.save-tab;
+                                        Tab {
+                                            title: "PDF";
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 6px;
+                                                alignment: start;
+                                                Radio {
+                                                    text: "All scans in one PDF file";
+                                                    checked: root.save-pdf-one;
+                                                    clicked => {
+                                                        root.save-pdf-one = true;
+                                                        root.save-changed();
+                                                    }
+                                                }
+
+                                                Radio {
+                                                    text: "One PDF file for each scan";
+                                                    checked: !root.save-pdf-one;
+                                                    clicked => {
+                                                        root.save-pdf-one = false;
+                                                        root.save-changed();
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Tab {
+                                            title: "JPEG";
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 6px;
+                                                alignment: start;
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    alignment: start;
+                                                    Text {
+                                                        text: "Quality:";
+                                                        color: Colors.text;
+                                                        vertical-alignment: center;
+                                                    }
+
+                                                    SpinBox {
+                                                        width: 110px;
+                                                        minimum: 10;
+                                                        maximum: 100;
+                                                        value <=> root.save-quality;
+                                                    }
+
+                                                    Text {
+                                                        text: "%";
+                                                        color: Colors.text;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+
+                                                Text {
+                                                    text: "One JPEG file for each scan. Higher quality gives bigger files.";
+                                                    color: Colors.text-weak;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                        }
+
+                                        Tab {
+                                            title: "TIFF";
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 6px;
+                                                alignment: start;
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    alignment: start;
+                                                    Text {
+                                                        text: "Compression:";
+                                                        color: Colors.text;
+                                                        vertical-alignment: center;
+                                                    }
+
+                                                    ComboBox {
+                                                        width: 120px;
+                                                        model: root.tiff-items;
+                                                        current-index <=> root.save-tiff-index;
+                                                    }
+                                                }
+
+                                                Radio {
+                                                    text: "All scans in one TIFF file";
+                                                    checked: root.save-tiff-one;
+                                                    clicked => {
+                                                        root.save-tiff-one = true;
+                                                        root.save-changed();
+                                                    }
+                                                }
+
+                                                Radio {
+                                                    text: "One TIFF file for each scan";
+                                                    checked: !root.save-tiff-one;
+                                                    clicked => {
+                                                        root.save-tiff-one = false;
+                                                        root.save-changed();
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Tab {
+                                            title: "PNG";
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                alignment: start;
+                                                Text {
+                                                    text: "One PNG file for each scan (lossless).";
+                                                    color: Colors.text-weak;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            text: "Folder:";
+                                            min-width: 64px;
+                                            color: Colors.text;
+                                            vertical-alignment: center;
+                                        }
+
+                                        LineEdit {
+                                            horizontal-stretch: 1;
+                                            text <=> root.save-folder;
+                                            edited(_) => {
+                                                root.save-changed();
+                                            }
+                                        }
+
+                                        ToolButton {
+                                            item: { kind: ToolKind.button, label: "", tip: "Choose folder", enabled: true, on: false, icon: Icons.folder, menu: false };
+                                            clicked => {
+                                                root.save-browse();
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            text: root.save-files-label;
+                                            min-width: 64px;
+                                            color: Colors.text;
+                                            vertical-alignment: top;
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            height: files-box.preferred-height;
+                                            background: Colors.panel;
+                                            border-width: 1px;
+                                            border-color: Colors.button-edge;
+                                            files-box := VerticalLayout {
+                                                padding: 4px;
+                                                spacing: 2px;
+                                                for name in root.save-files: Text {
+                                                    text: name;
+                                                    color: Colors.text;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Button {
+                                            text: "Save As...";
+                                            icon: Icons.diskette;
+                                            enabled: root.save-as-enabled;
+                                            clicked => {
+                                                root.save-as();
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        Button {
+                                            text: "Save";
+                                            icon: Icons.diskette;
+                                            primary: true;
+                                            clicked => {
+                                                root.save-go();
+                                            }
+                                        }
+
+                                        Button {
+                                            text: "Cancel";
+                                            clicked => {
+                                                root.save-cancel();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         viewport := Rectangle {
+                            visible: !root.save-visible;
                             x: 8px;
                             y: 8px;
                             width: parent.width - 16px;
@@ -1562,5 +1875,182 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    // File > Settings: a layer over the whole window that takes every click
+    if root.settings-visible: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #00000040;
+        TouchArea { }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: max(8px, (parent.height - self.height) / 3);
+            width: 470px;
+            height: settings-box.preferred-height;
+            background: Colors.window;
+            border-width: 1px;
+            border-color: Colors.button-edge;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000060;
+            settings-box := VerticalLayout {
+                padding: 14px;
+                spacing: 6px;
+                Text {
+                    text: "Settings";
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Colors.text;
+                }
+
+                Text {
+                    text: "When Scan+ starts";
+                    font-weight: 700;
+                    color: Colors.text;
+                }
+
+                Radio {
+                    text: "Scan 300 dpi (full scan of the whole bed)";
+                    checked: !root.settings-remember;
+                    clicked => {
+                        root.settings-remember = false;
+                    }
+                }
+
+                Radio {
+                    text: "The last Prescan / Scan choice";
+                    checked: root.settings-remember;
+                    clicked => {
+                        root.settings-remember = true;
+                    }
+                }
+
+                Text {
+                    text: "Saving";
+                    font-weight: 700;
+                    color: Colors.text;
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Folder:";
+                        min-width: 110px;
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.settings-folder;
+                    }
+
+                    ToolButton {
+                        item: { kind: ToolKind.button, label: "", tip: "Choose folder", enabled: true, on: false, icon: Icons.folder, menu: false };
+                        clicked => {
+                            root.settings-browse();
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: "JPEG quality:";
+                        min-width: 110px;
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+
+                    SpinBox {
+                        width: 110px;
+                        minimum: 10;
+                        maximum: 100;
+                        value <=> root.settings-quality;
+                    }
+
+                    Text {
+                        text: "%";
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: "TIFF compression:";
+                        min-width: 110px;
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+
+                    ComboBox {
+                        width: 120px;
+                        model: root.tiff-items;
+                        current-index <=> root.settings-tiff;
+                    }
+                }
+
+                Text {
+                    text: "Rulers";
+                    font-weight: 700;
+                    color: Colors.text;
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: "Percentage:";
+                        min-width: 110px;
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+
+                    LineEdit {
+                        width: 110px;
+                        text <=> root.settings-percent;
+                    }
+
+                    Text {
+                        text: "%";
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: "How big the scanner draws the original, e.g. 100.20 %: rulers measure with it. Not 100 %: new rulers use it at once and show \"Ruler (override)\".";
+                    wrap: word-wrap;
+                    color: Colors.text-weak;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 6px;
+                    padding-top: 6px;
+                    Button {
+                        text: "OK";
+                        primary: true;
+                        clicked => {
+                            root.settings-done(true);
+                        }
+                    }
+
+                    Button {
+                        text: "Cancel";
+                        clicked => {
+                            root.settings-done(false);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
+
 
