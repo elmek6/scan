@@ -14,7 +14,7 @@ Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 | ✅ | B1 ana pencere kabuğu (üç sütun, menüler, araç çubuğu, ayar deposu) | `a7b672e` |
 | ✅ | B2 önizleme ve tarama (prescan/scan iş parçacığında, dpi menüsü, mm kırpma kutusu, Find Originals) | `d2959b7` |
 | ✅ | B3 gruplar ve kartlar (anne/çocuk kart, + ile kesme/yeniden tarama, grup filtresi, sürükleyerek sıralama, kart menüsü, Undo/Redo, Close) | `73277d8` |
-| ✅ | B4 cetveller ve hassas döndürme (Measure, kalibrasyon, Resize Picture to Ruler, Straighten açı menüsü, cetvellerin dosyaya yakılması) | (commit) |
+| ✅ | B4 cetveller ve hassas döndürme (Measure, kalibrasyon, Resize Picture to Ruler, Straighten açı menüsü, cetvellerin dosyaya yakılması) | `4d357f4` |
 | ⏳ | B5 Save/Settings | 1–1.5 sa |
 | ⏳ | B6 yazdırma | 1–1.5 sa |
 | ⏳ | B7 paketleme | 0.5–1 sa |
