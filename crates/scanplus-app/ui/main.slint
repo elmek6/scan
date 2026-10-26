@@ -611,10 +611,13 @@ component ColumnSplitter inherits Rectangle {
 export component MainWindow inherits Window {
     title: "Scan+";
     icon: @image-url("../../../assets/app/scanplus.png");
-    preferred-width: 1300px;
-    preferred-height: 820px;
+    preferred-width: root.preferred-width-hint;
+    preferred-height: root.preferred-height-hint;
     min-width: 900px;
     min-height: 560px;
+    // the size it opens at when there is no saved one (Rust fits it to the screen)
+    out property <length> preferred-width-hint: 1300px;
+    out property <length> preferred-height-hint: 820px;
     background: Colors.window;
     default-font-family: "Segoe UI";
     default-font-size: 12px;

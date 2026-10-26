@@ -31,6 +31,7 @@ use crate::icons::icon_image;
 use crate::keep;
 use crate::keymap::{self, Key, Mods, Named};
 use crate::menu::{self, CardCommand};
+use crate::placement::{self, Place};
 use crate::printjob::{
     DevField, DevMode, PrintForm, PrintPage, RESOLUTIONS, ROTATIONS, Raster, ScaleChoice,
     arrange_label, rotation_label,
@@ -82,6 +83,9 @@ pub fn log_line(text: &str) {
         let _ = writeln!(file, "{text}");
     }
 }
+
+/// The main window's title, which is also how its place is found (`ui/main.slint`).
+const WINDOW_TITLE: &str = "Scan+";
 
 /// Which drag tool the view responds to: Select draws, moves and resizes the crop box (or, on a
 /// scan, chooses and moves rulers); Hold drags the picture in the view; Measure lays rulers;
@@ -3192,6 +3196,9 @@ fn stop_and_remember(window: &MainWindow, state: &SharedState) {
         Setting::Splitter3,
         &format!("{},{}", window.get_left_width(), window.get_right_width()),
     );
+    if let Some(place) = placement::window_place(WINDOW_TITLE) {
+        st.store.put_text(Setting::Geometry, &place.stored());
+    }
     let mut opened = Vec::new();
     if window.get_filter_opened() {
         opened.push(Part::Filter.stored_name().to_owned());
@@ -3927,5 +3934,35 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         }
     });
 
+    // placed once the event loop has shown the window: before that Windows does not list it
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
+            if let Some(window) = weak.upgrade() {
+                place_window(&window, &state);
+            }
+        });
+    }
     window.run()
+}
+
+/// Puts the shown window where it was last closed, or at its preferred size, inside the
+/// screen's work area (`ASAMALAR.md`: it opened bigger than a scaled screen).
+fn place_window(window: &MainWindow, state: &SharedState) {
+    let Some(work) = placement::work_area() else {
+        return;
+    };
+    let scale = f64::from(window.window().scale_factor()).clamp(0.5, 8.0);
+    let px = |logical: f64| (logical * scale).round() as i32;
+    let saved = lock(state)
+        .store
+        .text(Setting::Geometry)
+        .and_then(|t| Place::parse(&t));
+    // the frame and title bar come on top of the size the window asks for
+    let preferred = (
+        px(f64::from(window.get_preferred_width_hint()) + 16.0),
+        px(f64::from(window.get_preferred_height_hint()) + 40.0),
+    );
+    placement::put_window(WINDOW_TITLE, placement::fit(saved, preferred, work));
 }

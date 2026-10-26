@@ -101,7 +101,7 @@ Kurallar:
   **yok**: `get()`, `?`, `Result`. Testlerde serbest. `Derle.bat` ilk dördünü yakalar.
 - **Girdi düşmandır:** resim dosyası, USB cevabı, WIA değerleri, ayar dosyası bozuk olabilir.
   Boyutlar sınırlı mı (en büyük piksel sayısı), sayılar sonlu mu, taşma var mı diye bak.
-- `unsafe` yalnızca Windows FFI sınırında (`scanplus-device`, L4'te yazdırma/pano),
+- `unsafe` yalnızca Windows FFI sınırında (`scanplus-device`, L4'te yazdırma/pano/ekran çalışma alanı),
   `unsafe_op_in_unsafe_fn = deny`, her `unsafe` bloğun üstünde neden güvenli olduğu yazar.
 - Bozuk girdi bulursan **regresyon testini** ilgili alanın test dosyasına ekle.
 

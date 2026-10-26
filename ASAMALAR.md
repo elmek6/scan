@@ -2,6 +2,10 @@
 
 Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 
+**Sıradaki iş:** Açık kalemler yukarıdan aşağı: araç ipucu balonu, ScanIt'in `adjust\`/`print\`
+kayıt defteri ayarlarının devralınması, B3/B4/B5/B6 kısıtlamaları; USB/WIA gerçek donanım
+gerektirir, B8 isteğe bağlı.
+
 ## Aşamalar
 
 | | Aşama | Commit | Tahmini sürem |
@@ -19,6 +23,7 @@ Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 | ✅ | B6 yazdırma (Print penceresi, sayfa önizlemesi, sürücü özellikleri, GDI ile basma; Microsoft Print to PDF ile denendi) | `1241827` |
 | ✅ | B7 cila: klavye kısayolları (menülerde de yazılı), Esc ile katman kapatma, Color/Mode ayarlarının saklanması | `463a0ae` |
 | ✅ | B2+ kırpma kutusu tutamaçları/taşıma/gölge, Hold ile kaydırma, cetvel cm rakamları ve kaydırma hizası, zoom yüzdesi | `8b9d830` |
+| ✅ | B2+ pencere ekranın çalışma alanına sığar, konumu/boyutu `settings.txt`'de saklanır | |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 
@@ -34,7 +39,6 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   küçük kopyayı gösterir (dosya tam); fare tekerleğiyle yakınlaştırma, Ctrl/orta tuşla
   kaydırma, çift tıkla sığdırma ve kırpma kutusunun ortasındaki + yok; kırpma kutusu ok
   tuşlarıyla oynatılmıyor; kenarında "karınca yürüyüşü" kesik çizgi yok (düz siyah-beyaz).
-- **Yerleşim:** pencere ilk açılışta küçük (ölçekli) ekranlardan büyük.
 - **B3 kısıtlamaları:** önizleme gösterilirken Rotate/Flip yalnızca yeni taramaları çevirir,
   önizlemenin kendisi dönmüş çizilmez (ScanIt çeviriyor; kırpma kutusunun dönmüş eşlemesi
   yazılmadı); Add Pictures dosyanın kendi dpi'sini okumaz (300 sayılır); sürüklenen kart
@@ -70,9 +74,6 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   okunuyor (`scanplus-app/src/store.rs`); `AdjustSetting`/`PrintSetting` ScanIt'in kayıt
   defterinde alt anahtarlarda (`adjust\`, `print\`) olduğu için henüz devralınmıyor,
   ilgili aşamada (B2/B6) eklenecek.
-- **Pencere geometrisi (konum/boyut) kaydedilmiyor.** Splitter genişlikleri ve açık
-  bölümler `settings.txt`'ye yazılıyor; pencerenin kendi boyutu/konumu Slint'in
-  `winit` arka ucundan henüz okunmuyor.
 - **Araç ipucu balonu yok.** Durum çubuğunda veya fareyle bekleyince çıkan ScanIt
   tipi ipucu kutusu B1'de yazılmadı; tooltip metinleri `Action::hover_tip` içinde
   hazır, yalnızca `accessible-label` olarak okunabiliyor (ekran okuyucu için yeterli).

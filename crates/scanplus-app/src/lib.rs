@@ -12,6 +12,7 @@ mod icons;
 pub mod keep;
 pub mod keymap;
 pub mod menu;
+pub mod placement;
 pub mod printjob;
 mod render;
 pub mod savepage;
