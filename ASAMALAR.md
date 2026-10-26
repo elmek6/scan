@@ -16,7 +16,7 @@ Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 | ✅ | B3 gruplar ve kartlar (anne/çocuk kart, + ile kesme/yeniden tarama, grup filtresi, sürükleyerek sıralama, kart menüsü, Undo/Redo, Close) | `73277d8` |
 | ✅ | B4 cetveller ve hassas döndürme (Measure, kalibrasyon, Resize Picture to Ruler, Straighten açı menüsü, cetvellerin dosyaya yakılması) | `4d357f4` |
 | ✅ | B5 Save sayfası (sekmeler, klasör, dosya adları, Save As), kart menüsünden tek kart kaydetme, Settings, About | `e19903b` |
-| ⏳ | B6 yazdırma | 1–1.5 sa |
+| ✅ | B6 yazdırma (Print penceresi, sayfa önizlemesi, sürücü özellikleri, GDI ile basma; Microsoft Print to PDF ile denendi) | (commit) |
 | ⏳ | B7 paketleme | 0.5–1 sa |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
@@ -51,6 +51,10 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   basılırken tutulan Shift'e bakıyor.
 - **B5 kısıtlamaları:** kart menüsünün Save...'ı ScanIt'teki gibi ayrı pencerede değil, ortadaki
   Save sayfasında açılır; dosya adı listesi kaydırılmaz, 6 addan sonrası "... and N more" olur.
+- **B6 kısıtlamaları:** Print penceresinde yazıcının durumu/türü satırları yok; ölçek listesine
+  elle yüzde yazılamıyor (yalnızca listedekiler); önizlemede tarama sürüklenerek
+  konumlanmıyor (X/Y kutuları çalışıyor); basma arayüz iş parçacığında, ilerleme
+  penceresi ve iptal yok.
 - **Bilevel TIFF Group 4 değil.** `tiff` crate'inin yazıcısında G4 kodlayıcı yok;
   siyah-beyaz TIFF 8-bit gri (0/255) olarak yazılıyor, piksel doğru ama sıkıştırma
   yöntemi Pillow'unkiyle aynı değil.

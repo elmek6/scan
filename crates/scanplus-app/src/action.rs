@@ -243,9 +243,9 @@ impl Action {
     #[must_use]
     pub fn availability(self) -> Availability {
         match self {
-            Self::Print => Availability::Stage(Stage::Print),
             Self::FindScanners
             | Self::Save
+            | Self::Print
             | Self::Settings
             | Self::About
             | Self::Exit
@@ -330,10 +330,7 @@ mod tests {
         assert_eq!(Action::Exit.availability(), Availability::Ready);
         assert_eq!(Action::Prescan.availability(), Availability::Ready);
         assert_eq!(Action::Abort.availability(), Availability::Ready);
-        assert!(matches!(
-            Action::Print.availability(),
-            Availability::Stage(Stage::Print)
-        ));
+        assert_eq!(Action::Print.availability(), Availability::Ready);
         // the group and card commands arrived with B3
         assert_eq!(Action::ScanCropBox.availability(), Availability::Ready);
         assert_eq!(Action::Undo.availability(), Availability::Ready);

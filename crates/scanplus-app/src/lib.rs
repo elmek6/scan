@@ -9,6 +9,7 @@ mod clock;
 pub mod gesture;
 mod icons;
 pub mod menu;
+pub mod printjob;
 mod render;
 pub mod savepage;
 pub mod saving;
@@ -20,6 +21,7 @@ mod slintapp;
 pub mod store;
 mod sysclip;
 pub mod toolbar;
+mod winprint;
 
 // the code Slint writes from `ui/main.slint` is not ours: the no-panic check of `Derle.bat` is
 // for the code written by hand

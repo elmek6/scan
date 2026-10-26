@@ -28,6 +28,10 @@ use crate::clock;
 use crate::gesture::{Gestures, Outcome, PressMode};
 use crate::icons::icon_image;
 use crate::menu::{self, CardCommand};
+use crate::printjob::{
+    DevField, DevMode, PrintForm, PrintPage, RESOLUTIONS, ROTATIONS, Raster, ScaleChoice,
+    arrange_label, rotation_label,
+};
 use crate::render;
 use crate::savepage::{self, SaveForm, SaveTab, SaveTarget, SettingsForm, TIFF_ALL};
 use crate::saving::{self, SaveChoice, SaveOptions};
@@ -41,6 +45,7 @@ use crate::store::Store;
 use crate::sysclip;
 use crate::toolbar;
 use crate::ui::{self, CardItem, MainWindow, MenuSlot, ToolItem, ToolKind};
+use crate::winprint::{self, Caps};
 
 const FOLDER: &str = "Scan+";
 const LOG_FILE: &str = "scanplus.log";
@@ -165,6 +170,8 @@ struct AppState {
     /// What the Filter section showed last, to tell which of its settings was changed.
     filter_shown: (bool, Sharpen),
     folder: PathBuf,
+    /// The Print window while it is open.
+    print: Option<PrintState>,
     /// The cards the open Save page saves; `None` while it is closed.
     save_target: Option<SaveTarget>,
     view: Option<ViewSig>,
@@ -581,6 +588,7 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
         Action::DeleteSelected => delete_selected(window, state),
         Action::Save => open_save_page(window, state, SaveTarget::Listed),
         Action::Settings => open_settings(window, state),
+        Action::Print => open_print(window, state, None),
         Action::About => about(window),
         Action::Close => close_session(window, state),
         Action::AddPictures => add_files(window, state, None),
@@ -597,7 +605,6 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
             lock(state).session.select_none();
             refresh_cards(window, state);
         }
-        other => log_line(&format!("hazir ama islenmedi: {other:?}")),
     }
     refresh_commands(window, state);
 }
@@ -1754,9 +1761,7 @@ fn card_command(window: &MainWindow, state: &SharedState, key: CardKey, command:
             }
         }
         CardCommand::Save => open_save_page(window, state, SaveTarget::One(key)),
-        CardCommand::Print => {
-            log_line(&format!("card command not here yet: {command:?}"));
-        }
+        CardCommand::Print => open_print(window, state, Some(key)),
     }
 }
 
@@ -2214,6 +2219,528 @@ fn about(window: &MainWindow) {
             env!("CARGO_PKG_VERSION")
         ),
         Ask::Info,
+    );
+}
+
+// ------------------------------------------------------------------ printing
+
+/// The size of the Print window's sheet picture, and the room left around the sheet for its
+/// measurements (ScanIt's own `PREVIEW_SIZE` and `SheetPreview.MARGIN`).
+const PREVIEW: (f64, f64) = (280.0, 350.0);
+const PREVIEW_MARGIN: f64 = 30.0;
+
+/// The Print window's state besides its controls.
+struct PrintState {
+    /// The cards that can be printed, in list order.
+    pages: Vec<PrintPage>,
+    /// The shown card, among them.
+    current: Option<usize>,
+    /// The ticked cards, among them.
+    ticked: Vec<usize>,
+    printers: Vec<String>,
+    /// The driver settings chosen in this window, by printer.
+    devmodes: HashMap<String, DevMode>,
+    caps: Caps,
+    sheet: usize,
+    /// Pictures made for the sheet preview, by page, size and rulers.
+    previews: HashMap<(usize, u32, u32, bool), Picture>,
+}
+
+/// A card's finished picture for printing: a scan with or without its rulers, a whole bed with
+/// the preview's corrections; `small` takes the view's reduced copy (for the sheet preview).
+fn print_picture(
+    window: &MainWindow,
+    st: &AppState,
+    key: CardKey,
+    rulers: bool,
+    small: bool,
+) -> Option<Picture> {
+    match key {
+        CardKey::Batch(b) => {
+            let batch = st.session.batch(b)?;
+            let adjust = preview_adjust(window, st);
+            Some(scanplus_raster::apply(
+                if small { &batch.small } else { &batch.image },
+                &adjust,
+            ))
+        }
+        CardKey::Scan(s) => {
+            let scan = st.session.scan(s)?;
+            let picture = scanplus_raster::apply(
+                if small { &scan.small } else { &scan.image },
+                &scan.adjust(),
+            );
+            Some(if rulers {
+                scan.with_rulers(&picture)
+            } else {
+                picture
+            })
+        }
+    }
+}
+
+/// `picture` at exactly `w` x `h` (ScanIt's own `PrintScans.render`).
+fn sized(picture: Picture, w: u32, h: u32) -> Picture {
+    if (picture.width, picture.height) == (w, h) {
+        picture
+    } else {
+        scanplus_raster::resized_lanczos(&picture, w.max(1), h.max(1))
+    }
+}
+
+/// File > Print, or a card menu's Print...: the Print window for every listed card (or that
+/// one card) (ScanIt's own `print_scans` / `print_job`).
+fn open_print(window: &MainWindow, state: &SharedState, only: Option<CardKey>) {
+    if lock(state).job.is_some() {
+        return;
+    }
+    let printers = winprint::printers();
+    if printers.is_empty() {
+        ask(window, "No printer is installed on this computer.", Ask::Ok);
+        return;
+    }
+    let (pages, current, ticked, form) = {
+        let st = lock(state);
+        let session = &st.session;
+        let listed = only.map_or_else(|| session.listed(), |k| vec![k]);
+        let pages: Vec<PrintPage> = listed
+            .iter()
+            .filter_map(|key| match *key {
+                CardKey::Batch(b) => session.batch(b).map(|batch| PrintPage {
+                    key: *key,
+                    name: batch.file_name(),
+                    pixels: (batch.image.width, batch.image.height),
+                    dpi: f64::from(batch.info.dpi),
+                }),
+                CardKey::Scan(s) => session.scan(s).map(|scan| PrintPage {
+                    key: *key,
+                    name: scan.name.clone(),
+                    pixels: scan.finished_size(),
+                    dpi: scan.dpi,
+                }),
+            })
+            .collect();
+        if pages.is_empty() {
+            return;
+        }
+        let ticks = if only.is_some() {
+            Vec::new()
+        } else {
+            session.ticked()
+        };
+        let ticked: Vec<usize> = pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| ticks.contains(&p.key))
+            .map(|(i, _)| i)
+            .collect();
+        let shown = session.shown().map(|s| CardKey::Scan(s.key));
+        let current = pages.iter().position(|p| Some(p.key) == shown);
+        let form = PrintForm::restored(&st.store, pages.len(), !ticked.is_empty());
+        (pages, current, ticked, form)
+    };
+    let printer = if printers.contains(&form.printer) {
+        form.printer.clone()
+    } else {
+        winprint::default_printer()
+            .filter(|p| printers.contains(p))
+            .or_else(|| printers.first().cloned())
+            .unwrap_or_default()
+    };
+    let caps = winprint::caps(&printer, None).unwrap_or(Caps::A4);
+    let n = pages.len();
+    window.set_printer_items(ModelRc::new(VecModel::from(
+        printers
+            .iter()
+            .map(|p| slint::SharedString::from(p.as_str()))
+            .collect::<Vec<_>>(),
+    )));
+    window.set_printer_index(printers.iter().position(|p| *p == printer).unwrap_or(0) as i32);
+    window.set_print_all_label(format!("All scans ({n})").into());
+    window.set_print_ticked_label(format!("Ticked scans ({})", ticked.len()).into());
+    window.set_print_ticked_enabled(!ticked.is_empty());
+    window.set_print_current_label(
+        current
+            .and_then(|i| pages.get(i))
+            .map_or_else(
+                || "Current scan".to_owned(),
+                |p| format!("Current scan ({})", p.name),
+            )
+            .into(),
+    );
+    window.set_print_current_enabled(current.is_some());
+    window.set_print_count(n as i32);
+    window.set_print_range(match form.range_mode {
+        scanplus_print::RangeMode::All => 0,
+        scanplus_print::RangeMode::Ticked => 1,
+        scanplus_print::RangeMode::Current => 2,
+        scanplus_print::RangeMode::Range => 3,
+    });
+    window.set_print_first(1);
+    window.set_print_last(n as i32);
+    window.set_print_reverse(form.reverse);
+    window.set_print_copies(1);
+    window.set_print_collate(form.collate);
+    let scales = ScaleChoice::all();
+    window.set_scale_items(ModelRc::new(VecModel::from(
+        scales
+            .iter()
+            .map(|c| slint::SharedString::from(c.label()))
+            .collect::<Vec<_>>(),
+    )));
+    window.set_scale_index(scales.iter().position(|c| *c == form.scale).unwrap_or(1) as i32);
+    window.set_arrange_items(ModelRc::new(VecModel::from(
+        scanplus_print::ARRANGE
+            .iter()
+            .map(|k| slint::SharedString::from(arrange_label(*k)))
+            .collect::<Vec<_>>(),
+    )));
+    window.set_arrange_index(
+        scanplus_print::ARRANGE
+            .iter()
+            .position(|k| *k == form.per_sheet)
+            .unwrap_or(0) as i32,
+    );
+    window.set_rotate_items(ModelRc::new(VecModel::from(
+        ROTATIONS
+            .iter()
+            .map(|d| slint::SharedString::from(rotation_label(*d)))
+            .collect::<Vec<_>>(),
+    )));
+    window.set_rotate_index(
+        ROTATIONS
+            .iter()
+            .position(|d| *d == form.rotate)
+            .unwrap_or(0) as i32,
+    );
+    window.set_print_auto_rotate(form.auto_rotate);
+    window.set_print_auto_center(form.auto_center);
+    window.set_print_pos_x(format!("{:.1}", form.position_mm.0).into());
+    window.set_print_pos_y(format!("{:.1}", form.position_mm.1).into());
+    window.set_resolution_items(ModelRc::new(VecModel::from(
+        std::iter::once("As scanned".to_owned())
+            .chain(RESOLUTIONS.iter().map(|d| format!("{d} dpi")))
+            .map(slint::SharedString::from)
+            .collect::<Vec<_>>(),
+    )));
+    window.set_resolution_index(
+        RESOLUTIONS
+            .iter()
+            .position(|d| *d == form.resolution)
+            .map_or(0, |i| i + 1) as i32,
+    );
+    window.set_what_index(if form.rulers { 0 } else { 1 });
+    lock(state).print = Some(PrintState {
+        pages,
+        current,
+        ticked,
+        printers,
+        devmodes: HashMap::new(),
+        caps,
+        sheet: 0,
+        previews: HashMap::new(),
+    });
+    window.set_print_visible(true);
+    update_print(window, state);
+}
+
+/// What the Print window's controls hold now.
+fn print_form(window: &MainWindow, ps: &PrintState) -> PrintForm {
+    let mm = |text: slint::SharedString| {
+        text.trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+            .clamp(0.0, 2000.0)
+    };
+    PrintForm {
+        printer: ps
+            .printers
+            .get(window.get_printer_index().max(0) as usize)
+            .cloned()
+            .unwrap_or_default(),
+        range_mode: match window.get_print_range() {
+            1 => scanplus_print::RangeMode::Ticked,
+            2 => scanplus_print::RangeMode::Current,
+            3 => scanplus_print::RangeMode::Range,
+            _ => scanplus_print::RangeMode::All,
+        },
+        first: window.get_print_first().max(1) as usize,
+        last: window.get_print_last().max(1) as usize,
+        reverse: window.get_print_reverse(),
+        copies: window.get_print_copies().clamp(1, 999),
+        collate: window.get_print_collate(),
+        scale: ScaleChoice::all()
+            .get(window.get_scale_index().max(0) as usize)
+            .copied()
+            .unwrap_or(ScaleChoice::Actual),
+        per_sheet: scanplus_print::ARRANGE
+            .get(window.get_arrange_index().max(0) as usize)
+            .copied()
+            .unwrap_or(1),
+        rotate: ROTATIONS
+            .get(window.get_rotate_index().max(0) as usize)
+            .copied()
+            .unwrap_or(0),
+        auto_rotate: window.get_print_auto_rotate(),
+        auto_center: window.get_print_auto_center(),
+        position_mm: (mm(window.get_print_pos_x()), mm(window.get_print_pos_y())),
+        resolution: usize::try_from(window.get_resolution_index())
+            .ok()
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| RESOLUTIONS.get(i).copied())
+            .unwrap_or(0),
+        rulers: window.get_what_index() == 0,
+    }
+}
+
+/// Lays the chosen scans out on the paper and draws the sheet shown (ScanIt's own
+/// `update_preview`).
+fn update_print(window: &MainWindow, state: &SharedState) {
+    let mut st = lock(state);
+    let Some(mut ps) = st.print.take() else {
+        return;
+    };
+    let form = print_form(window, &ps);
+    let (sheets, chosen) = form.sheets(&ps.pages, ps.current, &ps.ticked, ps.caps.printable);
+    ps.sheet = ps.sheet.min(sheets.len().saturating_sub(1));
+    let (pw, ph) = ps.caps.paper;
+    let s = ((PREVIEW.0 - 2.0 * PREVIEW_MARGIN) / pw).min((PREVIEW.1 - 2.0 * PREVIEW_MARGIN) / ph);
+    let s = if s.is_finite() && s > 0.0 { s } else { 1.0 };
+    let ox = PREVIEW_MARGIN + (PREVIEW.0 - 2.0 * PREVIEW_MARGIN - pw * s) / 2.0;
+    let oy = PREVIEW_MARGIN + (PREVIEW.1 - 2.0 * PREVIEW_MARGIN - ph * s) / 2.0;
+    window.set_paper_x(ox as f32);
+    window.set_paper_y(oy as f32);
+    window.set_paper_w((pw * s) as f32);
+    window.set_paper_h((ph * s) as f32);
+    let (ax, ay, aw, ah) = ps.caps.printable;
+    window.set_area_x((ox + ax * s) as f32);
+    window.set_area_y((oy + ay * s) as f32);
+    window.set_area_w((aw * s) as f32);
+    window.set_area_h((ah * s) as f32);
+    window.set_paper_w_label(scanplus_print::fmt_mm(pw).into());
+    window.set_paper_h_label(scanplus_print::fmt_mm(ph).into());
+    let mut items = Vec::new();
+    if let Some(sheet) = sheets.get(ps.sheet) {
+        for pl in &sheet.placements {
+            let (x, y, w, h) = pl.rect;
+            let (iw, ih) = if pl.rotation % 180 != 0 {
+                (h, w)
+            } else {
+                (w, h)
+            };
+            let (pw_px, ph_px) = (
+                ((iw * s).round() as u32).clamp(1, 2000),
+                ((ih * s).round() as u32).clamp(1, 2000),
+            );
+            let Some(page) = ps.pages.get(pl.page) else {
+                continue;
+            };
+            let key = (pl.page, pw_px, ph_px, form.rulers);
+            if !ps.previews.contains_key(&key)
+                && let Some(picture) = print_picture(window, &st, page.key, form.rulers, true)
+            {
+                if ps.previews.len() > 40 {
+                    ps.previews.clear();
+                }
+                ps.previews.insert(key, sized(picture, pw_px, ph_px));
+            }
+            let Some(picture) = ps.previews.get(&key) else {
+                continue;
+            };
+            let raster = Raster::of(picture).rotated(pl.rotation);
+            let image = slint::Image::from_rgb8(
+                slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                    &raster.rgb,
+                    raster.width as u32,
+                    raster.height as u32,
+                ),
+            );
+            items.push(ui::PreviewItem {
+                x: (ox + x * s) as f32,
+                y: (oy + y * s) as f32,
+                w: (w * s) as f32,
+                h: (h * s) as f32,
+                picture: image,
+            });
+        }
+    }
+    window.set_preview_items(ModelRc::new(VecModel::from(items)));
+    let n = sheets.len();
+    window.set_sheet_label(format!("{} of {n}", if n > 0 { ps.sheet + 1 } else { 0 }).into());
+    window.set_sheet_back_enabled(ps.sheet > 0);
+    window.set_sheet_on_enabled(ps.sheet + 1 < n);
+    let info = sheets
+        .get(ps.sheet)
+        .and_then(|sh| sh.placements.first())
+        .and_then(|pl| ps.pages.get(pl.page))
+        .map_or_else(
+            || "-".to_owned(),
+            |page| {
+                let (w, h) = scanplus_print::size_points(page.pixels, page.dpi);
+                format!(
+                    "{} \u{d7} {} mm ({} dpi)",
+                    scanplus_print::fmt_mm(w),
+                    scanplus_print::fmt_mm(h),
+                    dpi_text(page.dpi)
+                )
+            },
+        );
+    window.set_print_scan_info(info.into());
+    window.set_print_paper_info(
+        format!(
+            "{} \u{d7} {} mm",
+            scanplus_print::fmt_mm(pw),
+            scanplus_print::fmt_mm(ph)
+        )
+        .into(),
+    );
+    window.set_resolution_enabled(form.resolution_applies());
+    window.set_print_ok_enabled(!chosen.is_empty() && !ps.printers.is_empty());
+    st.print = Some(ps);
+}
+
+/// Another printer was chosen: its paper.
+fn printer_chosen(window: &MainWindow, state: &SharedState) {
+    {
+        let mut st = lock(state);
+        let Some(ps) = st.print.as_mut() else {
+            return;
+        };
+        let name = ps
+            .printers
+            .get(window.get_printer_index().max(0) as usize)
+            .cloned()
+            .unwrap_or_default();
+        ps.caps = winprint::caps(&name, ps.devmodes.get(&name)).unwrap_or(Caps::A4);
+    }
+    update_print(window, state);
+}
+
+/// The printer driver's own settings window (ScanIt's own `_properties`).
+fn printer_properties(window: &MainWindow, state: &SharedState) {
+    let (name, before) = {
+        let st = lock(state);
+        let Some(ps) = st.print.as_ref() else {
+            return;
+        };
+        let name = ps
+            .printers
+            .get(window.get_printer_index().max(0) as usize)
+            .cloned()
+            .unwrap_or_default();
+        let before = ps.devmodes.get(&name).cloned();
+        (name, before)
+    };
+    match winprint::driver_dialog(&name, before.as_ref()) {
+        Ok(Some(mode)) => {
+            if let Some(copies) = mode.get(DevField::Copies).filter(|c| *c > 0) {
+                window.set_print_copies(i32::from(copies));
+            }
+            if let Some(collate) = mode.get(DevField::Collate) {
+                window.set_print_collate(collate == 1);
+            }
+            {
+                let mut st = lock(state);
+                if let Some(ps) = st.print.as_mut() {
+                    ps.caps = winprint::caps(&name, Some(&mode)).unwrap_or(Caps::A4);
+                    ps.devmodes.insert(name, mode);
+                }
+            }
+            update_print(window, state);
+        }
+        Ok(None) => {}
+        Err(message) => say(window, &message),
+    }
+}
+
+fn sheet_step(window: &MainWindow, state: &SharedState, step: i32) {
+    {
+        let mut st = lock(state);
+        let Some(ps) = st.print.as_mut() else {
+            return;
+        };
+        ps.sheet = match step {
+            0 => 0,
+            1 => ps.sheet.saturating_sub(1),
+            2 => ps.sheet.saturating_add(1),
+            _ => usize::MAX,
+        };
+    }
+    update_print(window, state);
+}
+
+/// Print (or Cancel) in the Print window: the sheets go to the printer, each scan drawn with
+/// its own pixels (ScanIt's own `print_sheets`).
+fn print_done(window: &MainWindow, state: &SharedState, ok: bool) {
+    let Some(ps) = lock(state).print.take() else {
+        window.set_print_visible(false);
+        return;
+    };
+    window.set_print_visible(false);
+    if !ok {
+        return;
+    }
+    let form = print_form(window, &ps);
+    form.keep(&mut lock(state).store);
+    let (sheets, _) = form.sheets(&ps.pages, ps.current, &ps.ticked, ps.caps.printable);
+    let sheets = scanplus_print::with_copies(&sheets, form.options());
+    let Some(title) = sheets
+        .first()
+        .and_then(|sh| sh.placements.first())
+        .and_then(|pl| ps.pages.get(pl.page))
+        .map(|p| p.name.clone())
+    else {
+        return;
+    };
+    let mode = ps.devmodes.get(&form.printer);
+    let mut job = match winprint::Job::start(&form.printer, mode, &title, None) {
+        Ok(job) => job,
+        Err(message) => {
+            ask(window, &message, Ask::Ok);
+            return;
+        }
+    };
+    let device_dpi = job.caps().dpi.0;
+    let mut last: Option<((usize, u32, u32), Raster)> = None;
+    let mut done = 0usize;
+    for sheet in &sheets {
+        if let Err(message) = job.begin_sheet() {
+            job.abort();
+            ask(window, &message, Ask::Ok);
+            return;
+        }
+        for pl in &sheet.placements {
+            let Some(page) = ps.pages.get(pl.page) else {
+                continue;
+            };
+            let (w, h) = scanplus_print::print_pixels(*pl, page.pixels, device_dpi);
+            let key = (pl.page, w, h);
+            let raster = match last.take() {
+                Some((k, r)) if k == key => r,
+                _ => {
+                    let picture = {
+                        let st = lock(state);
+                        print_picture(window, &st, page.key, form.rulers, false)
+                    };
+                    let Some(picture) = picture else {
+                        continue;
+                    };
+                    Raster::of(&sized(picture, w, h))
+                }
+            };
+            job.draw(&raster.clone().rotated(pl.rotation), pl.rect);
+            last = Some((key, raster));
+        }
+        job.end_sheet();
+        done += 1;
+    }
+    job.finish();
+    say(
+        window,
+        &format!("{done} sheet(s) sent to {}.", form.printer),
     );
 }
 
@@ -2706,6 +3233,7 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         filter_shown: (false, Sharpen::None),
         folder,
         save_target: None,
+        print: None,
         view: None,
         view_base: None,
         view_scale: 1.0,
@@ -3148,6 +3676,33 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         window.on_settings_done(move |ok| {
             if let Some(window) = weak.upgrade() {
                 settings_done(&window, &state, ok);
+            }
+        });
+    }
+
+    // ------------------------------------------------------- printing
+    on!(window, state, on_print_changed, |w, s| update_print(&w, s));
+    on!(window, state, on_printer_chosen, |w, s| printer_chosen(
+        &w, s
+    ));
+    on!(window, state, on_printer_properties, |w, s| {
+        printer_properties(&w, s)
+    });
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_sheet_step(move |step| {
+            if let Some(window) = weak.upgrade() {
+                sheet_step(&window, &state, step);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_print_done(move |ok| {
+            if let Some(window) = weak.upgrade() {
+                print_done(&window, &state, ok);
             }
         });
     }
