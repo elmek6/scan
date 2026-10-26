@@ -17,7 +17,7 @@ Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 | ✅ | B4 cetveller ve hassas döndürme (Measure, kalibrasyon, Resize Picture to Ruler, Straighten açı menüsü, cetvellerin dosyaya yakılması) | `4d357f4` |
 | ✅ | B5 Save sayfası (sekmeler, klasör, dosya adları, Save As), kart menüsünden tek kart kaydetme, Settings, About | `e19903b` |
 | ✅ | B6 yazdırma (Print penceresi, sayfa önizlemesi, sürücü özellikleri, GDI ile basma; Microsoft Print to PDF ile denendi) | `1241827` |
-| ⏳ | B7 paketleme | 0.5–1 sa |
+| ✅ | B7 cila: klavye kısayolları (menülerde de yazılı), Esc ile katman kapatma, Color/Mode ayarlarının saklanması | (commit) |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 
@@ -37,7 +37,7 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - **B3 kısıtlamaları:** önizleme gösterilirken Rotate/Flip yalnızca yeni taramaları çevirir,
   önizlemenin kendisi dönmüş çizilmez (ScanIt çeviriyor; kırpma kutusunun dönmüş eşlemesi
   yazılmadı); Add Pictures dosyanın kendi dpi'sini okumaz (300 sayılır); sürüklenen kart
-  listenin kenarında listeyi kaydırmaz; klavye kısayolları (F5, Ctrl+Z, ...) yok (B7);
+  listenin kenarında listeyi kaydırmaz;
   Windows ileti kutusu özel düğme adı göstermediği için kapanış sorusu Yes/No/Cancel ile
   sorulur (metin ne yaptıklarını söyler).
 - **USB/WIA tarayıcı arka ucu yazılmadı.** `scanplus-canon`'un saf protokolü hazır
@@ -62,6 +62,8 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   yeniden ölçekleme** gerçek evrişimle yazıldı, Pillow'un kutu-bulanıklaştırma
   yaklaşımıyla bit-bir aynı değil (piksel yakın, bayt farklı).
 - Slint lisansı (GPLv3 / royalty-free) kararı bekliyor.
+- **B7'den kalan:** Python ScanIt ile yan yana görsel karşılaştırma turu yapılmadı (ScanIt'i
+  çalıştırmak onun kayıt defteri ayarlarına yazar; tur kullanıcıya kaldı).
 - **ScanIt'in kayıt defteri ayarları kısmen devralınıyor (B1).** Ana pencere ayarları
   (`Setting`: cihaz, kaynak, mod, klasör, çözünürlükler, ...) `reg query` ile ilk açılışta
   okunuyor (`scanplus-app/src/store.rs`); `AdjustSetting`/`PrintSetting` ScanIt'in kayıt
@@ -79,4 +81,4 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 | Tarih | Not |
 |---|---|
 | 2026-10-25 | A0: boş pencere, 12.6 MB. A2/A3/A4(demo) sonrası release 13.1 MB. |
-| 2026-10-26 | B1 sonrası dağıtım klasörü 16.2 MB (ikonlar gömüldü). |
+| 2026-10-26 | B1 sonrası dağıtım klasörü 16.2 MB (ikonlar gömüldü). B7 sonrası 19.9 MB. |

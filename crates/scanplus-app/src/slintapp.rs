@@ -27,6 +27,8 @@ use crate::action::{Action, Availability};
 use crate::clock;
 use crate::gesture::{Gestures, Outcome, PressMode};
 use crate::icons::icon_image;
+use crate::keep;
+use crate::keymap::{self, Key, Mods, Named};
 use crate::menu::{self, CardCommand};
 use crate::printjob::{
     DevField, DevMode, PrintForm, PrintPage, RESOLUTIONS, ROTATIONS, Raster, ScaleChoice,
@@ -333,10 +335,14 @@ fn entry_of(action: Action, ready: bool, st: &AppState) -> Entry {
         Action::Redo => st.session.redo_step(),
         _ => None,
     };
+    let name = match step {
+        Some(change) => format!("{} {}", action.label(), change.label()),
+        None => action.label().to_owned(),
+    };
     Entry {
-        title: match step {
-            Some(change) => format!("{} {}", action.label(), change.label()),
-            None => action.label().to_owned(),
+        title: match keymap::shortcut_text(action) {
+            Some(keys) => format!("{name}\t{keys}"),
+            None => name,
         },
         enabled: action.availability() == Availability::Ready && ready,
         icon: action.icon(),
@@ -2744,6 +2750,55 @@ fn print_done(window: &MainWindow, state: &SharedState, ok: bool) {
     );
 }
 
+// ------------------------------------------------------------------ the keyboard
+
+/// A key no control took (ScanIt's own shortcuts): while a question, the Print window or the
+/// Save page is open, Escape closes it and other keys are left to it.
+fn shortcut(window: &MainWindow, state: &SharedState, text: &str, mods: Mods) -> bool {
+    let named = |key: slint::platform::Key| text == slint::SharedString::from(key).as_str();
+    let escape = named(slint::platform::Key::Escape);
+    if window.get_number_visible() {
+        if escape {
+            number_done(window, state, false);
+        }
+        return escape;
+    }
+    if window.get_settings_visible() {
+        if escape {
+            settings_done(window, state, false);
+        }
+        return escape;
+    }
+    if window.get_print_visible() {
+        if escape {
+            print_done(window, state, false);
+        }
+        return escape;
+    }
+    if window.get_save_visible() && escape {
+        close_save_page(window, state);
+        return true;
+    }
+    let key = if escape {
+        Key::Named(Named::Escape)
+    } else if named(slint::platform::Key::F5) {
+        Key::Named(Named::F5)
+    } else if named(slint::platform::Key::F6) {
+        Key::Named(Named::F6)
+    } else {
+        let mut chars = text.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => Key::Char(c),
+            _ => return false,
+        }
+    };
+    let Some(action) = keymap::action_for(key, mods) else {
+        return false;
+    };
+    dispatch(window, action, state);
+    true
+}
+
 /// Whether the list may be emptied: nothing unsaved, or the person saved it as one PDF or
 /// let it go (ScanIt's own `maybe_discard`).
 fn maybe_discard(window: &MainWindow, state: &SharedState) -> bool {
@@ -3151,6 +3206,9 @@ fn stop_and_remember(window: &MainWindow, state: &SharedState) {
     st.store.put_list(Setting::OpenSections, opened);
     let folder = st.folder.to_string_lossy().into_owned();
     st.store.put_text(Setting::Folder, &folder);
+    let adjust = ui_adjust(window, &st);
+    keep::save_adjustments(&mut st.store, &adjust);
+    keep::save_mode(&mut st.store, adjust.mode);
 }
 
 /// Two action lists as one, for turning a menu index back into the action it names.
@@ -3394,11 +3452,33 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         .map(|b| slint::SharedString::from(b.label()))
         .to_vec(),
     )));
-    let defaults = Adjustments::default();
-    window.set_gamma(defaults.gamma as f32);
-    window.set_threshold(i32::from(defaults.threshold));
-    window.set_black_clip(defaults.black_clip as f32);
-    window.set_white_clip(defaults.white_clip as f32);
+    // the corrections and the mode of last time (ScanIt's own `_load_settings`)
+    {
+        let mut st = lock(&state);
+        let kept = keep::load_adjustments(&st.store);
+        let mode = keep::load_mode(&st.store);
+        st.rotation = kept.rotation;
+        st.mirror = kept.mirror;
+        drop(st);
+        window.set_mode_index(match mode {
+            ColorMode::Color => 0,
+            ColorMode::Gray => 1,
+            ColorMode::BlackWhite => 2,
+        });
+        window.set_balance_index(match kept.balance {
+            ColorBalance::None => 0,
+            ColorBalance::Neutral => 1,
+            ColorBalance::White => 2,
+        });
+        window.set_auto_levels(kept.auto_levels);
+        window.set_black_clip(kept.black_clip as f32);
+        window.set_white_clip(kept.white_clip as f32);
+        window.set_brightness(kept.brightness);
+        window.set_contrast(kept.contrast);
+        window.set_gamma(kept.gamma as f32);
+        window.set_threshold(i32::from(kept.threshold));
+        window.set_invert(kept.invert);
+    }
     on!(window, state, on_filter_changed, |w, s| filter_changed(
         &w, s
     ));
@@ -3677,6 +3757,18 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
             if let Some(window) = weak.upgrade() {
                 settings_done(&window, &state, ok);
             }
+        });
+    }
+
+    // ------------------------------------------------------- the keyboard
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_shortcut(move |text, ctrl, shift, alt| {
+            let Some(window) = weak.upgrade() else {
+                return false;
+            };
+            shortcut(&window, &state, &text, Mods { ctrl, shift, alt })
         });
     }
 

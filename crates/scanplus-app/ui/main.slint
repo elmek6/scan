@@ -944,9 +944,19 @@ export component MainWindow inherits Window {
     in property <bool> progress-visible;
     in property <float> progress-fraction;
 
+    callback shortcut(string, bool, bool, bool) -> bool;
+    forward-focus: keys;
     in-out property <length> left-width: 225px;
     in-out property <length> right-width: 210px;
 
+    // every key no control takes goes to the shortcuts (`keymap.rs`)
+    keys := FocusScope {
+        key-pressed(event) => {
+            if root.shortcut(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                return accept;
+            }
+            return reject;
+        }
     VerticalLayout {
         HorizontalLayout {
             vertical-stretch: 1;
@@ -1894,6 +1904,7 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
     }
 
     // the number question: a layer over the whole window that takes every click

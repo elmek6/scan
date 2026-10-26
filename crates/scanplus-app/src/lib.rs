@@ -8,6 +8,8 @@ pub mod action;
 mod clock;
 pub mod gesture;
 mod icons;
+pub mod keep;
+pub mod keymap;
 pub mod menu;
 pub mod printjob;
 mod render;
