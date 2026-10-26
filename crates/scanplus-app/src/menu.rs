@@ -3,7 +3,7 @@
 //! Python groups are merged into one Rust group here and there to keep the Slint side to two
 //! groups per menu, which loses a cosmetic separator but no command.
 
-use crate::action::Action;
+use crate::action::{Action, Availability};
 
 /// File menu, first group: the everyday commands.
 pub const FILE_A: &[Action] = &[
@@ -54,6 +54,74 @@ pub fn all_menu_actions() -> Vec<Action> {
     .copied()
     .collect()
 }
+
+/// A line of a card's menu button (ScanIt's own `card_menu`): that card alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CardCommand {
+    /// Copy the card's picture, finished as it is saved.
+    Copy,
+    /// Save the card alone.
+    Save,
+    /// Print the card alone.
+    Print,
+    /// Hand the card's picture to Paint, as a file of its own.
+    Paint,
+    /// A mother only: add picture files to its group.
+    Open,
+}
+
+impl CardCommand {
+    /// The menu line's text.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Copy => "Copy",
+            Self::Save => "Save...",
+            Self::Print => "Print...",
+            Self::Paint => "Open with Paint",
+            Self::Open => "Open...",
+        }
+    }
+
+    /// The menu line's icon.
+    #[must_use]
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Copy => "page_copy",
+            Self::Save => "diskette",
+            Self::Print => "printer",
+            Self::Paint => "paintbrush",
+            Self::Open => "folder",
+        }
+    }
+
+    /// Whether it works now, or which stage brings it (the same as the window's own command).
+    #[must_use]
+    pub fn availability(self) -> Availability {
+        match self {
+            Self::Save => Action::Save.availability(),
+            Self::Print => Action::Print.availability(),
+            Self::Copy | Self::Paint | Self::Open => Availability::Ready,
+        }
+    }
+}
+
+/// A scan card's menu.
+pub const SCAN_CARD_MENU: &[CardCommand] = &[
+    CardCommand::Copy,
+    CardCommand::Save,
+    CardCommand::Print,
+    CardCommand::Paint,
+];
+
+/// A mother card's menu: also Open... (add picture files to its group).
+pub const MOTHER_CARD_MENU: &[CardCommand] = &[
+    CardCommand::Copy,
+    CardCommand::Save,
+    CardCommand::Print,
+    CardCommand::Paint,
+    CardCommand::Open,
+];
 
 #[cfg(test)]
 mod tests {

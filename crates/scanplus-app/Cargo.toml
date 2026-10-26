@@ -23,7 +23,19 @@ scanplus-print = { path = "../scanplus-print" }
 scanplus-settings = { path = "../scanplus-settings" }
 scanplus-io = { path = "../scanplus-io" }
 scanplus-device = { path = "../scanplus-device" }
-slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "raw-window-handle-06"] }
+rfd = "0.16"
+clipboard-win = "5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Printing",
+    "Win32_Storage_Xps",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 slint-build = "1.18.1"

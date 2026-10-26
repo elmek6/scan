@@ -238,22 +238,20 @@ impl Action {
         })
     }
 
-    /// Which stage brings the command, or that it is here. `FindScanners` and `Exit` are the
-    /// only commands a bare shell can actually carry out; everything else is greyed out,
-    /// saying in its tooltip which stage brings it.
+    /// Which stage brings the command, or that it is here; a command not here yet is greyed
+    /// out, saying in its tooltip which stage brings it.
     #[must_use]
     pub fn availability(self) -> Availability {
         match self {
-            Self::FindScanners | Self::Exit => Availability::Ready,
-            Self::Save
-            | Self::AddPictures
-            | Self::OpenOutputFolder
-            | Self::CopyScan
-            | Self::DeleteSelected
-            | Self::Close => Availability::Stage(Stage::Groups),
+            Self::Save => Availability::Stage(Stage::Save),
             Self::Print => Availability::Stage(Stage::Print),
             Self::Settings => Availability::Stage(Stage::Save),
-            Self::Prescan
+            Self::MeasureTool | Self::StraightenTool => Availability::Stage(Stage::Rulers),
+            // no dialog window exists yet to show it in (FormDialog comes with B5)
+            Self::About => Availability::Stage(Stage::Save),
+            Self::FindScanners
+            | Self::Exit
+            | Self::Prescan
             | Self::Abort
             | Self::FindOriginals
             | Self::WholeBed
@@ -261,9 +259,13 @@ impl Action {
             | Self::ActualSize
             | Self::ShowCoordinateRulers
             | Self::SelectTool
-            | Self::HoldTool => Availability::Ready,
-            // these act on a scan or a group, which do not exist until B3
-            Self::Undo
+            | Self::HoldTool
+            | Self::AddPictures
+            | Self::OpenOutputFolder
+            | Self::CopyScan
+            | Self::DeleteSelected
+            | Self::Close
+            | Self::Undo
             | Self::Redo
             | Self::ScanCropBox
             | Self::ShowPreview
@@ -272,10 +274,7 @@ impl Action {
             | Self::FlipHorizontal
             | Self::FlipVertical
             | Self::SelectAllCards
-            | Self::SelectNoneCards => Availability::Stage(Stage::Groups),
-            Self::MeasureTool | Self::StraightenTool => Availability::Stage(Stage::Rulers),
-            // no dialog window exists yet to show it in (FormDialog comes with B5)
-            Self::About => Availability::Stage(Stage::Save),
+            | Self::SelectNoneCards => Availability::Ready,
         }
     }
 }
@@ -335,10 +334,8 @@ mod tests {
             Action::About.availability(),
             Availability::Stage(_)
         ));
-        // these need a scan or a group to act on, which arrive with B3
-        assert!(matches!(
-            Action::ScanCropBox.availability(),
-            Availability::Stage(Stage::Groups)
-        ));
+        // the group and card commands arrived with B3
+        assert_eq!(Action::ScanCropBox.availability(), Availability::Ready);
+        assert_eq!(Action::Undo.availability(), Availability::Ready);
     }
 }

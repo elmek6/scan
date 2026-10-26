@@ -41,10 +41,14 @@ export global Icons {
     out property <image> cross: @image-url("../../../assets/icons/cross-24.png");
     out property <image> cursor: @image-url("../../../assets/icons/cursor-24.png");
     out property <image> diskette: @image-url("../../../assets/icons/diskette-24.png");
+    out property <image> folder: @image-url("../../../assets/icons/folder-24.png");
     out property <image> folder_explorer: @image-url("../../../assets/icons/folder_explorer-24.png");
     out property <image> hand: @image-url("../../../assets/icons/hand-24.png");
+    out property <image> image_add: @image-url("../../../assets/icons/image_add-24.png");
     out property <image> information: @image-url("../../../assets/icons/information-24.png");
+    out property <image> menu: @image-url("../../../assets/icons/menu-24.png");
     out property <image> page_copy: @image-url("../../../assets/icons/page_copy-24.png");
+    out property <image> paintbrush: @image-url("../../../assets/icons/paintbrush-24.png");
     out property <image> printer: @image-url("../../../assets/icons/printer-24.png");
     out property <image> ruler: @image-url("../../../assets/icons/ruler-24.png");
     out property <image> scanner: @image-url("../../../assets/icons/scanner-24.png");
@@ -207,6 +211,263 @@ component Section inherits Rectangle {
             visible: root.opened;
             height: root.opened ? body.preferred-height : 0px;
             @children
+        }
+    }
+}
+
+/// One line of the session panel's card list (`session::Row`): the line between two groups, or
+/// a card. Mothers (a group's prescan or full scan) are bigger and tinted.
+export struct CardItem {
+    separator: bool,
+    mother: bool,
+    name: string,
+    tip: string,
+    ticked: bool,
+    selected: bool,
+    unsaved: bool,
+    full: bool,
+    picture: image,
+}
+
+/// A small flat icon button laid over a card (remove, menu, +), as ScanIt's auto-raise
+/// `QToolButton`s on its `Card`.
+component CardButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 16px;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: icon-size + 6px;
+    height: icon-size + 6px;
+    border-radius: 2px;
+    border-width: 1px;
+    background: touch.pressed && enabled ? Colors.pressed : touch.has-hover && enabled ? Colors.hover : transparent;
+    border-color: touch.has-hover && enabled ? Colors.hover-edge : transparent;
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        opacity: root.enabled ? 1.0 : 0.35;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => {
+        root.clicked();
+    }
+}
+
+/// One card of the session panel (ScanIt's `session_panel.Card`): a framed thumbnail with its
+/// name below, a check box (top left), a remove button (top right), a menu button (the
+/// picture's lower right corner) and, on a mother, a + (the picture's lower left corner). A
+/// scan card is dragged up or down among the scans of its group; it is only drawn moved while
+/// dragging, Rust puts it in its new place when it is let go.
+component Card inherits Rectangle {
+    in property <CardItem> card;
+    in property <bool> locked;
+    in property <bool> adding: true;
+    callback clicked(bool);
+    callback ticked(bool);
+    callback remove();
+    callback menu(length, length);
+    callback add(length, length);
+    callback dropped(length);
+    property <length> thumb: card.mother ? 150px : 130px;
+    property <length> drag-y: 0px;
+    property <bool> dragging;
+    property <bool> was-dragging;
+    property <bool> ctrl;
+    width: thumb + 24px;
+    height: thumb + 50px;
+    frame := Rectangle {
+        y: root.drag-y;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 4px;
+        background: root.card.mother ? Colors.mother-back : Colors.window;
+        border-width: root.card.selected ? 2px : 1px;
+        border-color: root.card.selected ? Colors.accent : root.card.mother ? #7fa6cf : #b8b8b8;
+        drop-shadow-blur: root.dragging ? 6px : 0px;
+        drop-shadow-color: #00000060;
+
+        touch := TouchArea {
+            mouse-cursor: root.locked ? MouseCursor.default : root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    root.ctrl = event.modifiers.control;
+                    root.dragging = false;
+                    root.was-dragging = false;
+                }
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.dragging {
+                    root.was-dragging = true;
+                    root.dragging = false;
+                    root.dropped(root.drag-y);
+                    root.drag-y = 0px;
+                }
+            }
+            moved => {
+                if self.pressed && !root.card.mother && !root.locked {
+                    if !root.dragging && abs(self.mouse-y - self.pressed-y) > 6px {
+                        root.dragging = true;
+                    }
+                    if root.dragging {
+                        root.drag-y = self.mouse-y - self.pressed-y;
+                    }
+                }
+            }
+            clicked => {
+                if !root.dragging && !root.was-dragging {
+                    root.clicked(root.ctrl);
+                }
+            }
+        }
+
+        pic := Image {
+            x: (parent.width - root.thumb) / 2;
+            y: 6px;
+            width: root.thumb;
+            height: root.thumb;
+            source: root.card.picture;
+            image-fit: ImageFit.contain;
+        }
+
+        Text {
+            x: 4px;
+            y: pic.y + pic.height + 4px;
+            width: parent.width - 8px;
+            height: 36px;
+            text: root.card.name;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+            color: Colors.text;
+            font-weight: root.card.mother ? 700 : 400;
+            font-italic: root.card.unsaved;
+        }
+
+        CheckBox {
+            x: 4px;
+            y: 3px;
+            text: "";
+            checked: root.card.ticked;
+            toggled => {
+                root.ticked(self.checked);
+            }
+        }
+
+        CardButton {
+            x: parent.width - self.width - 3px;
+            y: 3px;
+            icon: Icons.cross;
+            tip: root.card.mother ? "Remove this group and its scans" : "Remove this scan";
+            enabled: !root.locked;
+            clicked => {
+                root.remove();
+            }
+        }
+
+        menu-btn := CardButton {
+            x: parent.width - self.width - 3px;
+            y: pic.y + pic.height - self.height + 1px;
+            icon: Icons.menu;
+            tip: root.card.mother ? "The whole bed alone: Copy, Save, Print" : "This scan alone: Copy, Save, Print";
+            enabled: !root.locked;
+            clicked => {
+                root.menu(self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+        }
+
+        if root.card.mother: add-btn := CardButton {
+            x: 3px;
+            y: pic.y + pic.height - self.height + 1px;
+            icon: root.card.full ? Icons.add : Icons.image_add;
+            icon-size: 20px;
+            tip: root.card.full ? "Add the crop box to this group (cut out of the full scan)" : "Scan the crop box again and add it to this group: choose the resolution";
+            enabled: root.adding && !root.locked;
+            clicked => {
+                root.add(self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+        }
+    }
+
+    accessible-role: list-item;
+    accessible-label: root.card.tip;
+}
+
+/// A popup menu of plain lines (the card menu): an icon, a title, greyed when not ready.
+component MenuLines inherits Rectangle {
+    in property <[MenuSlot]> items;
+    callback picked(int);
+    background: Colors.panel;
+    border-color: Colors.button-edge;
+    border-width: 1px;
+    VerticalLayout {
+        padding: 2px;
+        for line[index] in root.items: Rectangle {
+            height: 24px;
+            min-width: line-text.preferred-width + 48px;
+            background: line-area.has-hover && line.enabled ? Colors.hover : transparent;
+            Image {
+                x: 4px;
+                width: 16px;
+                height: 16px;
+                source: line.icon;
+                opacity: line.enabled ? 1.0 : 0.35;
+            }
+
+            line-text := Text {
+                x: 28px;
+                text: line.title;
+                color: line.enabled ? Colors.text : Colors.text-disabled;
+                vertical-alignment: center;
+            }
+
+            line-area := TouchArea {
+                enabled: line.enabled;
+                clicked => {
+                    root.picked(index);
+                }
+            }
+        }
+    }
+}
+
+/// A popup of resolution lines (the Prescan bar's menu and a prescan mother's +): a disabled
+/// bold header, or a resolution, the current one ticked.
+component DpiLines inherits Rectangle {
+    in property <[DpiMenuLine]> items;
+    callback picked(int);
+    background: Colors.panel;
+    border-color: Colors.button-edge;
+    border-width: 1px;
+    VerticalLayout {
+        padding: 2px;
+        for line[index] in root.items: Rectangle {
+            height: 22px;
+            min-width: line-text.preferred-width + 20px;
+            background: line-area.has-hover && line.enabled ? Colors.hover : transparent;
+            line-text := Text {
+                text: (line.checked ? "\u{2713} " : "   ") + line.title;
+                color: line.enabled ? Colors.text : Colors.text-weak;
+                font-weight: line.bold ? 700 : 400;
+                x: 4px;
+                vertical-alignment: center;
+            }
+
+            line-area := TouchArea {
+                enabled: line.enabled;
+                clicked => {
+                    root.picked(index);
+                }
+            }
         }
     }
 }
@@ -414,6 +675,8 @@ export component MainWindow inherits Window {
     in property <float> bed-h: 297;
     in property <bool> zoom-actual;
     in property <bool> crop-draggable;
+    in property <bool> show-crop: true;
+    in property <string> view-label;
     in property <bool> show-rulers;
     in property <[float]> ruler-ticks-x;
     in property <[float]> ruler-ticks-y;
@@ -424,8 +687,28 @@ export component MainWindow inherits Window {
     callback crop-dragged(float, float, float, float);
 
     // --------------------------------------------------------- session panel
-    in property <string> group-label: "No prescan yet";
+    in property <[string]> group-items: ["No prescan yet"];
+    in-out property <int> group-index;
     in property <bool> group-enabled;
+    callback group-chosen(int);
+    in property <[CardItem]> cards;
+    in property <bool> cards-locked;
+    in property <bool> cards-adding: true;
+    callback card-clicked(int, bool);
+    callback card-ticked(int, bool);
+    callback card-remove(int);
+    callback card-add(int);
+    callback card-dropped(int, length);
+    // the card menu and a prescan mother's + open a popup at the button that was pressed
+    in property <[MenuSlot]> card-menu-items;
+    in property <[MenuSlot]> mother-menu-items;
+    in property <[DpiMenuLine]> add-dpi-items;
+    callback card-menu-picked(int, int);
+    callback add-dpi-picked(int, int);
+    property <length> popup-x;
+    property <length> popup-y;
+    property <int> popup-card;
+    property <bool> card-menu-mother;
     in property <[ToolItem]> panel-tools;
     callback panel-tool-picked(int);
     in property <[ToolItem]> bottom-tools;
@@ -434,6 +717,7 @@ export component MainWindow inherits Window {
     // ---------------------------------------------------------- status bar
     in property <string> zoom-text: "—";
     in property <string> size-text;
+    in property <string> status-text;
     in property <bool> progress-visible;
     in property <float> progress-fraction;
 
@@ -454,6 +738,7 @@ export component MainWindow inherits Window {
                             width: settings.visible-width;
                             padding: 6px;
                             spacing: 6px;
+                            alignment: start;
                             Text {
                                 text: "Scanner:";
                                 color: Colors.text;
@@ -771,32 +1056,35 @@ export component MainWindow inherits Window {
             dpi-popup := PopupWindow {
                 x: dpi-gear.absolute-position.x - root.absolute-position.x;
                 y: dpi-gear.absolute-position.y - root.absolute-position.y - dpi-popup.height;
-                Rectangle {
-                    background: Colors.panel;
-                    border-color: Colors.button-edge;
-                    border-width: 1px;
-                    VerticalLayout {
-                        padding: 2px;
-                        for line[index] in root.prescan-menu-items: Rectangle {
-                            height: 22px;
-                            min-width: line-text.preferred-width + 20px;
-                            background: line-area.has-hover && line.enabled ? Colors.hover : transparent;
-                            line-text := Text {
-                                text: (line.checked ? "\u{2713} " : "   ") + line.title;
-                                color: line.enabled ? Colors.text : Colors.text-weak;
-                                font-weight: line.bold ? 700 : 400;
-                                x: 4px;
-                                vertical-alignment: center;
-                            }
+                DpiLines {
+                    items: root.prescan-menu-items;
+                    picked(index) => {
+                        root.prescan-dpi-picked(index);
+                        dpi-popup.close();
+                    }
+                }
+            }
 
-                            line-area := TouchArea {
-                                enabled: line.enabled;
-                                clicked => {
-                                    root.prescan-dpi-picked(index);
-                                    dpi-popup.close();
-                                }
-                            }
-                        }
+            card-popup := PopupWindow {
+                x: min(root.popup-x, root.width - self.width - 4px);
+                y: min(root.popup-y, root.height - self.height - 4px);
+                MenuLines {
+                    items: root.card-menu-mother ? root.mother-menu-items : root.card-menu-items;
+                    picked(which) => {
+                        root.card-menu-picked(root.popup-card, which);
+                        card-popup.close();
+                    }
+                }
+            }
+
+            add-popup := PopupWindow {
+                x: min(root.popup-x, root.width - self.width - 4px);
+                y: min(root.popup-y, root.height - self.height - 4px);
+                DpiLines {
+                    items: root.add-dpi-items;
+                    picked(line) => {
+                        root.add-dpi-picked(root.popup-card, line);
+                        add-popup.close();
                     }
                 }
             }
@@ -811,13 +1099,22 @@ export component MainWindow inherits Window {
                 horizontal-stretch: 1;
                 background: Colors.window;
                 VerticalLayout {
-                    Rectangle {
+                    HorizontalLayout {
                         height: 34px;
+                        spacing: 16px;
                         ToolRow {
                             tools: root.tools;
                             picked(index) => {
                                 root.tool-picked(index);
                             }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.view-label;
+                            color: Colors.text;
+                            vertical-alignment: center;
+                            overflow: elide;
                         }
                     }
 
@@ -873,6 +1170,7 @@ export component MainWindow inherits Window {
                                     }
 
                                     crop-box := Rectangle {
+                                        visible: root.show-crop;
                                         x: root.crop-x-mm * viewport.px-per-mm-x * 1px;
                                         y: root.crop-y-mm * viewport.px-per-mm-y * 1px;
                                         width: max(root.crop-w-mm * viewport.px-per-mm-x, 1) * 1px;
@@ -952,9 +1250,14 @@ export component MainWindow inherits Window {
                         spacing: 2px;
                         ComboBox {
                             horizontal-stretch: 1;
+                            min-width: 60px;
                             enabled: root.group-enabled;
-                            model: [root.group-label];
-                            current-index: 0;
+                            model: root.group-items;
+                            current-index: root.group-index;
+                            selected(_) => {
+                                root.group-index = self.current-index;
+                                root.group-chosen(self.current-index);
+                            }
                         }
 
                         ToolRow {
@@ -965,20 +1268,62 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    cards := Rectangle {
+                    Rectangle {
                         vertical-stretch: 1;
                         background: Colors.panel;
                         border-width: 1px;
                         border-color: Colors.button-edge;
-                        Text {
-                            text: "The scans of this session will be listed here (stage B3).";
-                            color: Colors.text-weak;
-                            wrap: word-wrap;
-                            width: parent.width - 12px;
-                            x: 6px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            height: 100%;
+                        card-scroll := ScrollView {
+                            VerticalLayout {
+                                width: card-scroll.visible-width;
+                                padding: 4px;
+                                spacing: 8px;
+                                alignment: start;
+                                for item[index] in root.cards: Rectangle {
+                                    height: item.separator ? 2px : (item.mother ? 150px : 130px) + 50px;
+                                    if item.separator: Rectangle {
+                                        x: 4px;
+                                        width: parent.width - 8px;
+                                        height: 2px;
+                                        background: Colors.separator;
+                                    }
+                                    if !item.separator: Card {
+                                        x: (parent.width - self.width) / 2;
+                                        card: item;
+                                        locked: root.cards-locked;
+                                        adding: root.cards-adding;
+                                        clicked(ctrl) => {
+                                            root.card-clicked(index, ctrl);
+                                        }
+                                        ticked(on) => {
+                                            root.card-ticked(index, on);
+                                        }
+                                        remove => {
+                                            root.card-remove(index);
+                                        }
+                                        menu(x, y) => {
+                                            root.popup-x = x - root.absolute-position.x;
+                                            root.popup-y = y - root.absolute-position.y;
+                                            root.popup-card = index;
+                                            root.card-menu-mother = item.mother;
+                                            card-popup.show();
+                                        }
+                                        add(x, y) => {
+                                            if item.full {
+                                                root.card-add(index);
+                                            } else {
+                                                root.popup-x = x - root.absolute-position.x;
+                                                root.popup-y = y - root.absolute-position.y;
+                                                root.popup-card = index;
+                                                add-popup.show();
+                                            }
+                                        }
+                                        dropped(dy) => {
+                                            root.card-dropped(index, dy);
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1004,7 +1349,10 @@ export component MainWindow inherits Window {
                 spacing: 8px;
                 Text {
                     horizontal-stretch: 1;
+                    text: root.status-text;
                     color: Colors.text;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
 
                 Text {

@@ -1,6 +1,6 @@
 # Scan+ — durum
 
-Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-25.
+Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 
 ## Aşamalar
 
@@ -13,7 +13,7 @@ Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-25.
 | 🔄 | A4 tarayıcılar (`scanplus-device`) | demo bitti (`karsilastir_demo.py` FARK YOK); USB/WIA yok | `440867f` | |
 | ✅ | B1 ana pencere kabuğu (üç sütun, menüler, araç çubuğu, ayar deposu) | `a7b672e` |
 | ✅ | B2 önizleme ve tarama (prescan/scan iş parçacığında, dpi menüsü, mm kırpma kutusu, Find Originals) | `d2959b7` |
-| ⏳ | B3 gruplar ve kartlar | 1.5–2 sa |
+| ✅ | B3 gruplar ve kartlar (anne/çocuk kart, + ile kesme/yeniden tarama, grup filtresi, sürükleyerek sıralama, kart menüsü, Undo/Redo, Close) | (commit) |
 | ⏳ | B4 cetveller | 1–1.5 sa |
 | ⏳ | B5 Save/Settings | 1–1.5 sa |
 | ⏳ | B6 yazdırma | 1–1.5 sa |
@@ -32,9 +32,14 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" görünümü yaklaşık (dosya tam);
   zoom metni yüzde göstermiyor ("Fit"/"100 %"); koordinat cetveli yalnızca tik, kaydırmayla
   hizası kayabilir; Hold aracı sürükleyerek kaydırmıyor; kırpma kutusu yalnızca yeniden
-  çizilir (tutamaç/taşıma yok); Filtre/Renk ayarları önizlemeye uygulanmıyor.
-- **Yerleşim:** `--demo` denemesinde (2026-10-26) sol sütunda Mode kutusu dikeyde aşırı
-  uzuyor, pencere ilk açılışta ekrandan büyük.
+  çizilir (tutamaç/taşıma yok).
+- **Yerleşim:** pencere ilk açılışta küçük (ölçekli) ekranlardan büyük.
+- **B3 kısıtlamaları:** önizleme gösterilirken Rotate/Flip yalnızca yeni taramaları çevirir,
+  önizlemenin kendisi dönmüş çizilmez (ScanIt çeviriyor; kırpma kutusunun dönmüş eşlemesi
+  yazılmadı); Add Pictures dosyanın kendi dpi'sini okumaz (300 sayılır); sürüklenen kart
+  listenin kenarında listeyi kaydırmaz; klavye kısayolları (F5, Ctrl+Z, ...) yok (B7);
+  Windows ileti kutusu özel düğme adı göstermediği için kapanış sorusu Yes/No/Cancel ile
+  sorulur (metin ne yaptıklarını söyler).
 - **USB/WIA tarayıcı arka ucu yazılmadı.** `scanplus-canon`'un saf protokolü hazır
   (AV-3) ama `windows-sys`/`windows` ile gerçek I/O (SetupAPI, overlapped okuma/yazma,
   WIA COM) henüz yok: gerçek donanımla sınanamadan yazmak riskli bulundu. Python

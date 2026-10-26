@@ -1,0 +1,2179 @@
+//! The window of Scan+: the only Rust file (with `icons` and `render`) that touches the Slint
+//! types generated from `ui/main.slint`. Everything with a meaning of its own lives in the
+//! modules without Slint (`action`, `menu`, `toolbar`, `scan`, `session`, `saving`, `store`);
+//! this file carries the person's clicks to them and draws what they hold. It follows ScanIt's
+//! own `main_window.py` closely, method by method.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use scanplus_core::model::{
+    BackendKind, Capabilities, ColorMode, DeviceInfo, Rect, Source, dpi_text,
+};
+use scanplus_core::output::{FileType, TiffCompression, free_path};
+use scanplus_core::process::{Adjustments, CLOCKWISE, ColorBalance, Rotation, Sharpen, oriented};
+use scanplus_core::rulers::Turn;
+use scanplus_core::session::{ScanSettings, estimated_size, stamp_name};
+use scanplus_device::{Backend, DemoBackend, ScanError, ScanProgress, Scanner};
+use scanplus_raster::Picture;
+use scanplus_settings::Setting;
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+
+use crate::action::{Action, Availability};
+use crate::clock;
+use crate::icons::icon_image;
+use crate::menu::{self, CardCommand};
+use crate::render;
+use crate::saving::{self, SaveChoice, SaveOptions};
+use crate::scan::{self, DpiMenuLine, PrescanMode};
+use crate::scanjob::ScanJob;
+use crate::sections::{CropSize, Part};
+use crate::session::{
+    BatchKey, CardKey, FilterChange, Oriented, PreviewInfo, Row, ScanKey, Session,
+};
+use crate::store::Store;
+use crate::sysclip;
+use crate::toolbar;
+use crate::ui::{self, CardItem, MainWindow, MenuSlot, ToolItem, ToolKind};
+
+const FOLDER: &str = "Scan+";
+const LOG_FILE: &str = "scanplus.log";
+/// The bed used before any scanner has been opened (A4-ish, ScanIt's own fallback).
+const FALLBACK_BED: (f64, f64) = (216.0, 297.0);
+/// A status bar message stays this long, in ms (ScanIt's own usual `showMessage` timeout).
+const SAY_MS: u64 = 6000;
+/// The Color section's changes are shown after this pause, in ms (ScanIt's own
+/// `refresh_display_later`), so dragging a slider does not redo the preview at every step.
+const ADJUST_DELAY_MS: u64 = 120;
+/// How far a dragged card moves to pass one card of its group: a scan card's height and the
+/// list's spacing (`ui/main.slint`'s `Card` and card list).
+const CARD_STEP_PX: f32 = 130.0 + 50.0 + 8.0;
+
+/// Writes one line to `%LOCALAPPDATA%\Scan+\scanplus.log`, creating the folder if needed.
+/// A log that cannot be written is not a reason to stop the program.
+pub fn log_line(text: &str) {
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let folder = PathBuf::from(base).join(FOLDER);
+    if std::fs::create_dir_all(&folder).is_err() {
+        return;
+    }
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(folder.join(LOG_FILE))
+    {
+        let _ = writeln!(file, "{text}");
+    }
+}
+
+/// Which drag tool the view responds to: Select draws the crop box; Hold is only a mode
+/// marker (`ASAMALAR.md` > Açık kalemler: dragging the picture is not written yet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Select,
+    Hold,
+}
+
+/// What the running scan is for: a new group (a prescan or full scan of the whole bed), or a
+/// scan of the crop box added to a group.
+#[derive(Debug, Clone, Copy)]
+enum JobKind {
+    Preview {
+        full: bool,
+        settings: ScanSettings,
+    },
+    Scan {
+        settings: ScanSettings,
+        batch: Option<BatchKey>,
+    },
+}
+
+/// What the middle view was last drawn from, so drawing it again is skipped when nothing it
+/// shows has changed (a correction of a 1600 px picture is not free).
+#[derive(Debug, Clone, PartialEq)]
+enum ViewSig {
+    Empty,
+    Preview(BatchKey, Adjustments),
+    Scan(ScanKey, Adjustments, usize, (u32, u32)),
+}
+
+/// Everything about the running session that is not Slint.
+struct AppState {
+    store: Store,
+    capabilities: Option<Capabilities>,
+    device_info: Option<DeviceInfo>,
+    crop: Rect,
+    mode: PrescanMode,
+    /// The resolution a prescan's crop box is scanned again at (ScanIt's own `scan_dpi`).
+    scan_dpi: u32,
+    job: Option<ScanJob>,
+    job_kind: Option<JobKind>,
+    tool: Tool,
+    session: Session,
+    /// How the preview and the next scans are turned (ScanIt's own `rotation`, `mirror`).
+    rotation: Rotation,
+    mirror: bool,
+    /// What the Filter section showed last, to tell which of its settings was changed.
+    filter_shown: (bool, Sharpen),
+    folder: PathBuf,
+    view: Option<ViewSig>,
+}
+
+impl AppState {
+    fn bed(&self) -> Rect {
+        self.capabilities.as_ref().map_or_else(
+            || Rect::new(0.0, 0.0, FALLBACK_BED.0, FALLBACK_BED.1),
+            Capabilities::bed,
+        )
+    }
+
+    fn scanner_name(&self) -> String {
+        self.device_info
+            .as_ref()
+            .map(|d| d.name.clone())
+            .unwrap_or_default()
+    }
+
+    fn save_options(&self) -> SaveOptions {
+        SaveOptions {
+            folder: self.folder.clone(),
+            jpeg_quality: self.store.int(Setting::JpegQuality, 90).clamp(1, 100) as u8,
+            tiff_compression: self
+                .store
+                .text(Setting::TiffCompression)
+                .and_then(|t| saving::tiff_from_name(&t))
+                .unwrap_or(TiffCompression::Lzw),
+        }
+    }
+}
+
+type SharedState = Arc<Mutex<AppState>>;
+
+/// Locks the session state; a poisoned lock still gives access to the state rather than
+/// panicking itself (`AGENTS.md`: never crash). Never held across a dialog: a dialog runs its
+/// own message loop, in which another callback may lock again.
+fn lock(state: &SharedState) -> std::sync::MutexGuard<'_, AppState> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+thread_local! {
+    /// Clears the status bar's message after a while.
+    static STATUS_TIMER: slint::Timer = slint::Timer::default();
+    /// Redoes the preview a moment after the Color section last changed.
+    static ADJUST_TIMER: slint::Timer = slint::Timer::default();
+    /// The card pictures already made into Slint images, by the address of their `Arc`.
+    static CARD_IMAGES: RefCell<HashMap<usize, slint::Image>> = RefCell::new(HashMap::new());
+}
+
+/// Shows `text` in the status bar for a while (ScanIt's own `statusBar().showMessage`).
+fn say(window: &MainWindow, text: &str) {
+    window.set_status_text(text.into());
+    let weak = window.as_weak();
+    STATUS_TIMER.with(|timer| {
+        timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(SAY_MS),
+            move || {
+                if let Some(window) = weak.upgrade() {
+                    window.set_status_text("".into());
+                }
+            },
+        );
+    });
+}
+
+/// The buttons a question offers.
+enum Ask {
+    /// Only OK (a message).
+    Ok,
+    /// Yes or No.
+    YesNo,
+    /// Save (Yes), Discard (No) or Cancel.
+    SaveDiscardCancel,
+}
+
+/// The answer to a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Yes,
+    No,
+    Cancel,
+}
+
+/// Asks the person something in a window of Windows' own, owned by the main window (so the
+/// main window waits for the answer). The state must not be locked while it is open.
+fn ask(window: &MainWindow, text: &str, buttons: Ask) -> Answer {
+    let rfd_buttons = match buttons {
+        Ask::Ok => rfd::MessageButtons::Ok,
+        Ask::YesNo => rfd::MessageButtons::YesNo,
+        // Windows' own message box keeps its Yes / No / Cancel: the question says what they do
+        Ask::SaveDiscardCancel => rfd::MessageButtons::YesNoCancel,
+    };
+    let level = match buttons {
+        Ask::Ok => rfd::MessageLevel::Warning,
+        Ask::YesNo | Ask::SaveDiscardCancel => rfd::MessageLevel::Info,
+    };
+    let result = rfd::MessageDialog::new()
+        .set_title("Scan+")
+        .set_description(text)
+        .set_level(level)
+        .set_buttons(rfd_buttons)
+        .set_parent(&window.window().window_handle())
+        .show();
+    match result {
+        rfd::MessageDialogResult::Yes | rfd::MessageDialogResult::Ok => Answer::Yes,
+        rfd::MessageDialogResult::No => Answer::No,
+        rfd::MessageDialogResult::Cancel => Answer::Cancel,
+        rfd::MessageDialogResult::Custom(_) => Answer::Cancel,
+    }
+}
+
+/// `--demo` forces the demo backend; today it is the only backend there is (`ASAMALAR.md` >
+/// Açık kalemler: USB/WIA are not written yet).
+fn backends(demo_only: bool) -> Vec<Box<dyn Backend>> {
+    let _ = demo_only;
+    vec![Box::new(DemoBackend)]
+}
+
+// ------------------------------------------------------------------ menus and toolbars
+
+/// A plain-data menu entry built from an [`Action`]: title, whether it works, and the icon.
+struct Entry {
+    title: String,
+    enabled: bool,
+    icon: Option<&'static str>,
+}
+
+/// An action's entry, further gated by `ready` (whether it can actually run now): a command
+/// the interface has not reached yet is never enabled by `ready` alone. Undo and Redo name
+/// the step they take (ScanIt's own `update_buttons`).
+fn entry_of(action: Action, ready: bool, st: &AppState) -> Entry {
+    let step = match action {
+        Action::Undo => st.session.undo_step(),
+        Action::Redo => st.session.redo_step(),
+        _ => None,
+    };
+    Entry {
+        title: match step {
+            Some(change) => format!("{} {}", action.label(), change.label()),
+            None => action.label().to_owned(),
+        },
+        enabled: action.availability() == Availability::Ready && ready,
+        icon: action.icon(),
+    }
+}
+
+fn menu_slots(window: &MainWindow, actions: &[Action], state: &AppState) -> ModelRc<MenuSlot> {
+    let icons = window.global::<ui::Icons>();
+    let slots: Vec<MenuSlot> = actions
+        .iter()
+        .map(|&action| {
+            let entry = entry_of(action, runtime_ready(action, state), state);
+            MenuSlot {
+                title: entry.title.into(),
+                enabled: entry.enabled,
+                icon: entry
+                    .icon
+                    .map(|name| icon_image(&icons, name))
+                    .unwrap_or_default(),
+            }
+        })
+        .collect();
+    ModelRc::new(VecModel::from(slots))
+}
+
+fn card_menu_slots(window: &MainWindow, commands: &[CardCommand], busy: bool) -> ModelRc<MenuSlot> {
+    let icons = window.global::<ui::Icons>();
+    let slots: Vec<MenuSlot> = commands
+        .iter()
+        .map(|&c| MenuSlot {
+            title: c.label().into(),
+            enabled: c.availability() == Availability::Ready
+                && !(busy && matches!(c, CardCommand::Print)),
+            icon: icon_image(&icons, c.icon()),
+        })
+        .collect();
+    ModelRc::new(VecModel::from(slots))
+}
+
+fn tool_items(
+    window: &MainWindow,
+    actions: &[Option<Action>],
+    state: &AppState,
+    active: Option<Action>,
+) -> ModelRc<ToolItem> {
+    let icons = window.global::<ui::Icons>();
+    let items: Vec<ToolItem> = actions
+        .iter()
+        .map(|slot| match slot {
+            None => ToolItem {
+                kind: ToolKind::Separator,
+                label: Default::default(),
+                tip: Default::default(),
+                enabled: false,
+                on: false,
+                icon: Default::default(),
+            },
+            Some(action) => {
+                let entry = entry_of(*action, runtime_ready(*action, state), state);
+                let tip = match (action, state.session.undo_step(), state.session.redo_step()) {
+                    (Action::Undo, Some(change), _) => {
+                        format!("Undo {} (Ctrl+Z)", change.label())
+                    }
+                    (Action::Redo, _, Some(change)) => {
+                        format!("Redo {} (Ctrl+Y)", change.label())
+                    }
+                    _ => action.hover_tip(),
+                };
+                ToolItem {
+                    kind: ToolKind::Button,
+                    label: Default::default(),
+                    tip: tip.into(),
+                    enabled: entry.enabled,
+                    on: Some(*action) == active,
+                    icon: entry
+                        .icon
+                        .map(|name| icon_image(&icons, name))
+                        .unwrap_or_default(),
+                }
+            }
+        })
+        .collect();
+    ModelRc::new(VecModel::from(items))
+}
+
+/// Whether a command can actually run right now, on top of its static availability
+/// (ScanIt's own `update_buttons`).
+fn runtime_ready(action: Action, st: &AppState) -> bool {
+    let busy = st.job.is_some();
+    let session = &st.session;
+    match action {
+        Action::Prescan => st.capabilities.is_some() && !busy,
+        Action::Abort => busy,
+        Action::FindOriginals | Action::WholeBed | Action::FindScanners => !busy,
+        Action::FitToWindow | Action::ActualSize => {
+            session.current().is_some() || session.shown().is_some()
+        }
+        Action::Undo => session.undo_step().is_some() && !busy,
+        Action::Redo => session.redo_step().is_some() && !busy,
+        Action::ScanCropBox => {
+            !busy
+                && session
+                    .current()
+                    .is_some_and(|b| b.full || st.capabilities.is_some())
+        }
+        Action::CopyScan => session.shown().is_some() || session.current().is_some(),
+        Action::DeleteSelected => !session.is_empty(),
+        Action::Close => !session.is_empty() && !busy,
+        Action::ShowPreview => session.current().is_some(),
+        Action::SelectAllCards | Action::SelectNoneCards | Action::Save | Action::Print => {
+            !session.listed().is_empty() && !busy
+        }
+        _ => true,
+    }
+}
+
+/// Re-reads every menu, toolbar and prescan-bar property that depends on runtime state:
+/// called after anything that can change them.
+fn refresh_commands(window: &MainWindow, state: &SharedState) {
+    let st = lock(state);
+    window.set_file_items_a(menu_slots(window, menu::FILE_A, &st));
+    window.set_file_items_b(menu_slots(window, menu::FILE_B, &st));
+    window.set_edit_items_a(menu_slots(window, menu::EDIT_A, &st));
+    window.set_edit_items_b(menu_slots(window, menu::EDIT_B, &st));
+    window.set_scan_items_a(menu_slots(window, menu::SCAN_A, &st));
+    window.set_scan_items_b(menu_slots(window, menu::SCAN_B, &st));
+    window.set_view_items_a(menu_slots(window, menu::VIEW_A, &st));
+    window.set_help_items_a(menu_slots(window, menu::HELP_A, &st));
+    let active = match st.tool {
+        Tool::Select => Some(Action::SelectTool),
+        Tool::Hold => Some(Action::HoldTool),
+    };
+    window.set_tools(tool_items(window, toolbar::MAIN_TOOLBAR, &st, active));
+    window.set_panel_tools(tool_items(window, toolbar::PANEL_TOP, &st, None));
+    window.set_bottom_tools(tool_items(window, toolbar::PANEL_BOTTOM, &st, None));
+    let busy = st.job.is_some();
+    window.set_card_menu_items(card_menu_slots(window, menu::SCAN_CARD_MENU, busy));
+    window.set_mother_menu_items(card_menu_slots(window, menu::MOTHER_CARD_MENU, busy));
+    window.set_cards_adding(!busy);
+    let add_lines: Vec<ui::DpiMenuLine> = std::iter::once(ui::DpiMenuLine {
+        title: "Scan the crop box at:".into(),
+        enabled: false,
+        bold: false,
+        checked: false,
+    })
+    .chain(
+        st.capabilities
+            .iter()
+            .flat_map(|caps| caps.resolutions.iter())
+            .map(|dpi| ui::DpiMenuLine {
+                title: format!("{dpi} dpi").into(),
+                enabled: true,
+                bold: false,
+                checked: *dpi == st.scan_dpi,
+            }),
+    )
+    .collect();
+    window.set_add_dpi_items(ModelRc::new(VecModel::from(add_lines)));
+    drop(st);
+    update_prescan_bar(window, state);
+    update_crop_info(window, state);
+}
+
+// ------------------------------------------------------------------ dispatch
+
+/// Carries out a ready command; a command that is not ready yet is reported to the log and
+/// otherwise ignored (the interface greys it out, so reaching here at all means a slip).
+fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
+    let ok = action.availability() == Availability::Ready && runtime_ready(action, &lock(state));
+    if !ok {
+        log_line(&format!(
+            "yoksayildi (henuz hazir degil veya mesgul): {action:?}"
+        ));
+        return;
+    }
+    match action {
+        Action::Exit => {
+            if maybe_discard(window, state) {
+                stop_and_remember(window, state);
+                let _ = window.hide();
+            }
+            return;
+        }
+        Action::FindScanners => refresh_devices(window, state),
+        Action::Prescan => start_or_abort(window, state),
+        Action::Abort => {
+            if let Some(job) = &lock(state).job {
+                job.cancel();
+            }
+            say(window, "Stopping...");
+        }
+        Action::FindOriginals => find_originals(window, state),
+        Action::WholeBed => {
+            let bed = lock(state).bed();
+            lock(state).crop = bed;
+            window.set_crop_size_index(0);
+            set_crop_fields(window, state);
+        }
+        Action::FitToWindow => {
+            window.set_zoom_actual(false);
+            update_zoom_text(window);
+        }
+        Action::ActualSize => {
+            window.set_zoom_actual(true);
+            update_zoom_text(window);
+        }
+        Action::ShowCoordinateRulers => {
+            window.set_show_rulers(!window.get_show_rulers());
+        }
+        Action::SelectTool => set_tool(window, state, Tool::Select),
+        Action::HoldTool => set_tool(window, state, Tool::Hold),
+        Action::ShowPreview => {
+            lock(state).session.show_preview();
+            refresh_session(window, state);
+        }
+        Action::Undo | Action::Redo => {
+            let done = {
+                let mut st = lock(state);
+                if action == Action::Undo {
+                    st.session.undo().map(|c| ("Undone", c))
+                } else {
+                    st.session.redo().map(|c| ("Redone", c))
+                }
+            };
+            if let Some((verb, change)) = done {
+                say(window, &format!("{verb}: {}", change.label()));
+            }
+            refresh_session(window, state);
+        }
+        Action::ScanCropBox => {
+            let current = lock(state).session.current().map(|b| b.key);
+            match current {
+                Some(key) => add_from(window, state, key, None),
+                None => say(window, "Press Scan or Prescan first, then choose the area."),
+            }
+        }
+        Action::CopyScan => {
+            let key = lock(state).session.selected_card();
+            if let Some(key) = key {
+                copy_key(window, state, key);
+            }
+        }
+        Action::DeleteSelected => delete_selected(window, state),
+        Action::Close => close_session(window, state),
+        Action::AddPictures => add_files(window, state, None),
+        Action::OpenOutputFolder => open_folder(window, state),
+        Action::RotateRight => orient(window, state, Turn::Right),
+        Action::RotateLeft => orient(window, state, Turn::Left),
+        Action::FlipHorizontal => orient(window, state, Turn::Flip),
+        Action::FlipVertical => orient(window, state, Turn::FlipDown),
+        Action::SelectAllCards => {
+            lock(state).session.select_all();
+            refresh_cards(window, state);
+        }
+        Action::SelectNoneCards => {
+            lock(state).session.select_none();
+            refresh_cards(window, state);
+        }
+        other => log_line(&format!("hazir ama islenmedi: {other:?}")),
+    }
+    refresh_commands(window, state);
+}
+
+fn set_tool(window: &MainWindow, state: &SharedState, tool: Tool) {
+    lock(state).tool = tool;
+    let draggable = tool == Tool::Select && window.get_has_image() && window.get_show_crop();
+    window.set_crop_draggable(draggable);
+}
+
+// ------------------------------------------------------------------ devices
+
+fn device_label(info: &DeviceInfo) -> String {
+    if info.backend == BackendKind::Demo {
+        info.name.clone()
+    } else {
+        format!("{} ({})", info.name, info.backend.label())
+    }
+}
+
+/// Every device every backend currently sees, in the order a combo-box index lines up with.
+fn all_devices(demo_only: bool) -> Vec<DeviceInfo> {
+    backends(demo_only)
+        .iter()
+        .flat_map(|b| b.devices())
+        .collect()
+}
+
+/// What opening a device gives back.
+type OpenResult = Result<Box<dyn Scanner>, ScanError>;
+
+/// Opens the `index`-th device of [`all_devices`], if there is one.
+fn open_nth_device(demo_only: bool, index: usize) -> Option<(DeviceInfo, OpenResult)> {
+    let mut remaining = index;
+    for backend in backends(demo_only) {
+        for info in backend.devices() {
+            if remaining == 0 {
+                let result = backend.open(&info);
+                return Some((info, result));
+            }
+            remaining -= 1;
+        }
+    }
+    None
+}
+
+fn refresh_devices(window: &MainWindow, state: &SharedState) {
+    let found: Vec<DeviceInfo> = all_devices(true);
+    let labels: Vec<slint::SharedString> = if found.is_empty() {
+        vec!["No scanner found".into()]
+    } else {
+        found.iter().map(|info| device_label(info).into()).collect()
+    };
+    window.set_device_items(ModelRc::new(VecModel::from(labels)));
+    window.set_device_index(0);
+    window.set_device_trouble(found.is_empty());
+    window.set_device_note(if found.is_empty() {
+        "No scanner found. Check the cable and press the refresh button.".into()
+    } else {
+        "".into()
+    });
+    refresh_capabilities(window, state);
+}
+
+/// Opens the selected device just to read its capabilities (bed size, resolutions, modes),
+/// then closes it again.
+fn refresh_capabilities(window: &MainWindow, state: &SharedState) {
+    let index = window.get_device_index().max(0) as usize;
+    match open_nth_device(true, index) {
+        Some((info, Ok(mut scanner))) => {
+            let caps = scanner.capabilities().clone();
+            scanner.close();
+            let bed = caps.bed();
+            let mut st = lock(state);
+            st.mode = st.mode.snapped(&caps.resolutions);
+            st.scan_dpi = caps.nearest_resolution(st.scan_dpi);
+            st.crop = st.crop.clamped(bed.w, bed.h);
+            st.device_info = Some(info.clone());
+            st.capabilities = Some(caps.clone());
+            drop(st);
+            say(window, &format!("Ready: {}", info.name));
+        }
+        Some((info, Err(err))) => {
+            log_line(&format!("scanner could not be opened: {err:?}"));
+            let mut st = lock(state);
+            st.device_info = Some(info);
+            st.capabilities = None;
+        }
+        None => {
+            let mut st = lock(state);
+            st.device_info = None;
+            st.capabilities = None;
+        }
+    }
+    update_dpi_menu(window, state);
+    update_bed(window, state);
+    set_crop_fields(window, state);
+    lock(state).view = None;
+    show_view(window, state);
+    refresh_commands(window, state);
+}
+
+// ------------------------------------------------------------------ crop and view
+
+fn update_bed(window: &MainWindow, state: &SharedState) {
+    let bed = lock(state).bed();
+    set_bed(window, bed.w, bed.h);
+}
+
+fn set_bed(window: &MainWindow, w: f64, h: f64) {
+    window.set_bed_w(w as f32);
+    window.set_bed_h(h as f32);
+    window.set_ruler_ticks_x(ModelRc::new(VecModel::from(scan::ruler_ticks(w))));
+    window.set_ruler_ticks_y(ModelRc::new(VecModel::from(scan::ruler_ticks(h))));
+}
+
+fn set_crop_fields(window: &MainWindow, state: &SharedState) {
+    let crop = lock(state).crop;
+    window.set_crop_x(format!("{:.1}", crop.x).into());
+    window.set_crop_y(format!("{:.1}", crop.y).into());
+    window.set_crop_w(format!("{:.1}", crop.w).into());
+    window.set_crop_h(format!("{:.1}", crop.h).into());
+    window.set_crop_x_mm(crop.x as f32);
+    window.set_crop_y_mm(crop.y as f32);
+    window.set_crop_w_mm(crop.w as f32);
+    window.set_crop_h_mm(crop.h as f32);
+    update_crop_info(window, state);
+}
+
+/// The Crop section's line and the status bar's size: how big the scan of the crop box will
+/// be (ScanIt's own `update_crop_info`).
+fn update_crop_info(window: &MainWindow, state: &SharedState) {
+    let st = lock(state);
+    let settings = scan_settings(window, &st);
+    let (w, h, bytes) = estimated_size(&settings, st.bed());
+    let mb = bytes as f64 / 1024.0 / 1024.0;
+    window.set_crop_info(
+        format!(
+            "Scan size: {w} x {h} pixels at {} dpi ({mb:.1} MB uncompressed)",
+            settings.scan_dpi
+        )
+        .into(),
+    );
+    window.set_size_text(format!("{w} x {h} px, {mb:.1} MB").into());
+}
+
+/// The Prescan bar's text, tip and enabled state: the button doubles as Abort while a scan
+/// runs.
+fn update_prescan_bar(window: &MainWindow, state: &SharedState) {
+    let st = lock(state);
+    let busy = st.job.is_some();
+    let ready = st.capabilities.is_some() && !busy;
+    window.set_prescan_label(if busy {
+        "Abort".into()
+    } else {
+        st.mode.button_label().into()
+    });
+    window.set_prescan_enabled(ready || busy);
+    window.set_prescan_menu_enabled(!busy && st.capabilities.is_some());
+    window.set_prescan_tip(
+        if busy {
+            "Stop the running prescan or scan; the part already scanned is kept.".to_owned()
+        } else if st.mode.is_full() {
+            format!(
+                "Scan the whole bed at {} dpi; the + of its card then cuts the crop box out of it (F5)",
+                st.mode.dpi()
+            )
+        } else {
+            format!(
+                "Prescan the whole bed at {} dpi; the + of its card then scans the crop box again (F5)",
+                st.mode.dpi()
+            )
+        }
+        .into(),
+    );
+}
+
+fn update_dpi_menu(window: &MainWindow, state: &SharedState) {
+    let st = lock(state);
+    let Some(caps) = &st.capabilities else {
+        window.set_prescan_menu_items(ModelRc::new(VecModel::from(Vec::<ui::DpiMenuLine>::new())));
+        return;
+    };
+    let lines = scan::dpi_menu_lines(&caps.resolutions, st.mode);
+    let items: Vec<ui::DpiMenuLine> = lines
+        .iter()
+        .map(|line| match *line {
+            DpiMenuLine::Header(full) => ui::DpiMenuLine {
+                title: (if full { "Full scan" } else { "Preview + scan" }).into(),
+                enabled: false,
+                bold: full,
+                checked: false,
+            },
+            DpiMenuLine::Choice(mode, current) => ui::DpiMenuLine {
+                title: format!(
+                    "{} {} dpi",
+                    if mode.is_full() { "Scan" } else { "Prescan" },
+                    mode.dpi()
+                )
+                .into(),
+                enabled: true,
+                bold: mode.is_full(),
+                checked: current,
+            },
+        })
+        .collect();
+    window.set_prescan_menu_items(ModelRc::new(VecModel::from(items)));
+}
+
+fn update_zoom_text(window: &MainWindow) {
+    window.set_zoom_text(if !window.get_has_image() {
+        "\u{2014}".into()
+    } else if window.get_zoom_actual() {
+        "Zoom 100 %".into()
+    } else {
+        "Zoom: Fit".into()
+    });
+}
+
+fn selected_color_mode(window: &MainWindow) -> ColorMode {
+    match window.get_mode_index() {
+        1 => ColorMode::Gray,
+        2 => ColorMode::BlackWhite,
+        _ => ColorMode::Color,
+    }
+}
+
+/// The corrections the settings column shows, and the turn of the preview (ScanIt's own
+/// `adjustments`).
+fn ui_adjust(window: &MainWindow, st: &AppState) -> Adjustments {
+    Adjustments {
+        mode: selected_color_mode(window),
+        auto_levels: window.get_auto_levels(),
+        black_clip: f64::from(window.get_black_clip()),
+        white_clip: f64::from(window.get_white_clip()),
+        balance: match window.get_balance_index() {
+            1 => ColorBalance::Neutral,
+            2 => ColorBalance::White,
+            _ => ColorBalance::None,
+        },
+        brightness: window.get_brightness().clamp(-100, 100),
+        contrast: window.get_contrast().clamp(-100, 100),
+        gamma: f64::from(window.get_gamma()).clamp(0.2, 5.0),
+        descreen: window.get_descreen(),
+        sharpen: sharpen_of(window.get_sharpen_index()),
+        threshold: window.get_threshold().clamp(1, 254) as u8,
+        rotation: st.rotation,
+        mirror: st.mirror,
+        invert: window.get_invert(),
+        angle: 0.0,
+    }
+}
+
+/// The corrections the preview is drawn with: the settings column's, without the turn (the
+/// crop box is drawn on the bed as it lies; `ASAMALAR.md` > Açık kalemler).
+fn preview_adjust(window: &MainWindow, st: &AppState) -> Adjustments {
+    Adjustments {
+        rotation: Rotation::None,
+        mirror: false,
+        ..ui_adjust(window, st)
+    }
+}
+
+fn sharpen_of(index: i32) -> Sharpen {
+    match index {
+        1 => Sharpen::Light,
+        2 => Sharpen::Strong,
+        _ => Sharpen::None,
+    }
+}
+
+fn sharpen_index(sharpen: Sharpen) -> i32 {
+    match sharpen {
+        Sharpen::None => 0,
+        Sharpen::Light => 1,
+        Sharpen::Strong => 2,
+    }
+}
+
+/// What a scan made now is made with (ScanIt's own `scan_settings`): a full scan's crop box is
+/// cut out at its own resolution, a prescan's is scanned again at [`AppState::scan_dpi`].
+fn scan_settings(window: &MainWindow, st: &AppState) -> ScanSettings {
+    let preview_dpi = st.mode.dpi();
+    ScanSettings {
+        source: Source::Flatbed,
+        mode: selected_color_mode(window),
+        preview_dpi,
+        scan_dpi: if st.mode.is_full() {
+            preview_dpi
+        } else {
+            st.scan_dpi
+        },
+        crop: Some(st.crop),
+        adjust: ui_adjust(window, st),
+    }
+}
+
+/// Draws the middle view: the shown scan with its own corrections, or the group in the
+/// preview with the crop box, or nothing yet (ScanIt's own `show_scan` / `refresh_display`).
+fn show_view(window: &MainWindow, state: &SharedState) {
+    let mut st = lock(state);
+    let sig = if let Some(scan) = st.session.shown() {
+        ViewSig::Scan(
+            scan.key,
+            scan.adjust(),
+            Arc::as_ptr(&scan.small) as usize,
+            scan.finished_size(),
+        )
+    } else if let Some(batch) = st.session.current() {
+        ViewSig::Preview(batch.key, preview_adjust(window, &st))
+    } else {
+        ViewSig::Empty
+    };
+    if st.view.as_ref() == Some(&sig) {
+        return;
+    }
+    match &sig {
+        ViewSig::Scan(..) => {
+            let Some(scan) = st.session.shown() else {
+                return;
+            };
+            let picture = scanplus_raster::apply(&scan.small, &scan.adjust());
+            let (w_mm, h_mm) = scan.size_mm();
+            let (fw, fh) = scan.finished_size();
+            window.set_view_label(
+                format!(
+                    "{}  ({fw} x {fh} px, {} dpi)",
+                    scan.name,
+                    dpi_text(scan.dpi)
+                )
+                .into(),
+            );
+            let filter = (scan.settings.adjust.descreen, scan.settings.adjust.sharpen);
+            show_picture(window, &picture);
+            set_bed(window, w_mm, h_mm);
+            window.set_show_crop(false);
+            // the Filter boxes show the scan's own filter (ScanIt's own `show_filter_of`)
+            window.set_descreen(filter.0);
+            window.set_sharpen_index(sharpen_index(filter.1));
+            st.filter_shown = filter;
+        }
+        ViewSig::Preview(_, adjust) => {
+            let Some(batch) = st.session.current() else {
+                return;
+            };
+            let picture = scanplus_raster::apply(&batch.small, adjust);
+            let k = scanplus_core::model::MM_PER_INCH / f64::from(batch.info.dpi.max(1));
+            let bed = (
+                f64::from(batch.image.width) * k,
+                f64::from(batch.image.height) * k,
+            );
+            window.set_view_label(batch.tip().into());
+            show_picture(window, &picture);
+            set_bed(window, bed.0, bed.1);
+            window.set_show_crop(true);
+        }
+        ViewSig::Empty => {
+            window.set_has_image(false);
+            window.set_view_label("".into());
+            window.set_show_crop(true);
+            let bed = st.bed();
+            set_bed(window, bed.w, bed.h);
+        }
+    }
+    let draggable = st.tool == Tool::Select && window.get_has_image() && window.get_show_crop();
+    window.set_crop_draggable(draggable);
+    st.view = Some(sig);
+    drop(st);
+    update_zoom_text(window);
+}
+
+fn show_picture(window: &MainWindow, picture: &Picture) {
+    let (w, h) = render::thumbnail_size(picture.width, picture.height);
+    window.set_view_image(render::thumbnail(picture));
+    window.set_has_image(true);
+    window.set_picture_w(w as f32);
+    window.set_picture_h(h as f32);
+}
+
+// ------------------------------------------------------------------ cards
+
+/// A card picture as a Slint image, made once per picture.
+fn card_image(picture: &Arc<Picture>, seen: &mut Vec<usize>) -> slint::Image {
+    let address = Arc::as_ptr(picture) as usize;
+    seen.push(address);
+    CARD_IMAGES.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(address)
+            .or_insert_with(|| render::thumbnail(picture))
+            .clone()
+    })
+}
+
+/// Draws the session panel: the group drop-down and the cards (ScanIt's own
+/// `SessionPanel._relayout`).
+fn refresh_cards(window: &MainWindow, state: &SharedState) {
+    let st = lock(state);
+    let session = &st.session;
+    let mut seen = Vec::new();
+    let items: Vec<CardItem> = session
+        .rows()
+        .into_iter()
+        .map(|row| match row {
+            Row::Separator => CardItem {
+                separator: true,
+                ..Default::default()
+            },
+            Row::Card(card) => {
+                let thumb = match card.key {
+                    CardKey::Batch(b) => session.batch(b).map(|x| Arc::clone(&x.thumb)),
+                    CardKey::Scan(s) => session.scan(s).map(|x| Arc::clone(&x.thumb)),
+                };
+                CardItem {
+                    separator: false,
+                    mother: matches!(card.key, CardKey::Batch(_)),
+                    name: card.name.into(),
+                    tip: card.tip.into(),
+                    ticked: card.ticked,
+                    selected: card.selected,
+                    unsaved: card.unsaved,
+                    full: card.full,
+                    picture: thumb.map(|t| card_image(&t, &mut seen)).unwrap_or_default(),
+                }
+            }
+        })
+        .collect();
+    CARD_IMAGES.with(|cache| cache.borrow_mut().retain(|k, _| seen.contains(k)));
+    let model = window.get_cards();
+    match model.as_any().downcast_ref::<VecModel<CardItem>>() {
+        Some(vec) if vec.row_count() == items.len() => {
+            for (i, item) in items.into_iter().enumerate() {
+                if vec.row_data(i).as_ref() != Some(&item) {
+                    vec.set_row_data(i, item);
+                }
+            }
+        }
+        Some(vec) => vec.set_vec(items),
+        None => window.set_cards(ModelRc::new(VecModel::from(items))),
+    }
+    let groups: Vec<slint::SharedString> =
+        session.filter_items().into_iter().map(Into::into).collect();
+    window.set_group_items(ModelRc::new(VecModel::from(groups)));
+    window.set_group_index(session.filter_index() as i32);
+    window.set_group_enabled(!session.batches().is_empty());
+}
+
+/// Everything that shows the session: the cards, the middle view and the commands.
+fn refresh_session(window: &MainWindow, state: &SharedState) {
+    refresh_cards(window, state);
+    show_view(window, state);
+    refresh_commands(window, state);
+}
+
+/// The card on line `index` of the list, if that line is a card.
+fn card_at(state: &SharedState, index: i32) -> Option<CardKey> {
+    let rows = lock(state).session.rows();
+    match rows.get(usize::try_from(index).ok()?)? {
+        Row::Card(card) => Some(card.key),
+        Row::Separator => None,
+    }
+}
+
+/// A card's picture as it is saved (a scan finished with its corrections, or a whole bed with
+/// the preview's), and what to call it (ScanIt's own `picture_of`).
+fn picture_of(
+    window: &MainWindow,
+    state: &SharedState,
+    key: CardKey,
+) -> Option<(Picture, String, f64)> {
+    let st = lock(state);
+    match key {
+        CardKey::Batch(b) => {
+            let batch = st.session.batch(b)?;
+            let adjust = preview_adjust(window, &st);
+            Some((
+                saving::batch_picture(batch, &adjust),
+                format!("Group {}", b.0),
+                f64::from(batch.info.dpi),
+            ))
+        }
+        CardKey::Scan(s) => {
+            let scan = st.session.scan(s)?;
+            Some((saving::finished(scan), scan.name.clone(), scan.dpi))
+        }
+    }
+}
+
+fn copy_key(window: &MainWindow, state: &SharedState, key: CardKey) {
+    let Some((picture, what, _)) = picture_of(window, state, key) else {
+        return;
+    };
+    match sysclip::put_picture(&picture) {
+        Ok(()) => say(window, &format!("{what} copied to the clipboard.")),
+        Err(message) => say(window, &message),
+    }
+}
+
+/// Writes the picture to a file of its own and hands it to Paint; the scan itself stays here,
+/// so what Paint saves does not change this session (ScanIt's own `open_with_paint`).
+fn paint_key(window: &MainWindow, state: &SharedState, key: CardKey) {
+    let Some((picture, what, dpi)) = picture_of(window, state, key) else {
+        return;
+    };
+    let folder = std::env::temp_dir().join(FOLDER);
+    let path = free_path(&folder, &what.replace(':', "-"), ".png", &[]);
+    let written = std::fs::create_dir_all(&folder).and_then(|()| {
+        scanplus_io::save_picture(
+            &picture,
+            &path,
+            FileType::Png,
+            dpi,
+            90,
+            TiffCompression::Lzw,
+        )
+    });
+    if let Err(e) = written {
+        say(
+            window,
+            &format!("Could not write the picture for Paint: {e}"),
+        );
+        return;
+    }
+    match std::process::Command::new("mspaint.exe").arg(&path).spawn() {
+        Ok(_) => say(
+            window,
+            &format!("{what} opened with Paint ({}).", path.display()),
+        ),
+        Err(e) => {
+            say(window, &format!("Paint could not be started: {e}"));
+            ask(
+                window,
+                &format!("Paint could not be started:\n{e}"),
+                Ask::Ok,
+            );
+        }
+    }
+}
+
+fn card_command(window: &MainWindow, state: &SharedState, key: CardKey, command: CardCommand) {
+    match command {
+        CardCommand::Copy => copy_key(window, state, key),
+        CardCommand::Paint => paint_key(window, state, key),
+        CardCommand::Open => {
+            if let CardKey::Batch(b) = key {
+                add_files(window, state, Some(b));
+            }
+        }
+        CardCommand::Save | CardCommand::Print => {
+            log_line(&format!("card command not here yet: {command:?}"));
+        }
+    }
+}
+
+/// The cross of a card: a scan goes right away (Undo brings it back); a group, with all of its
+/// scans, after asking (ScanIt's own `remove_scan`).
+fn remove_card(window: &MainWindow, state: &SharedState, key: CardKey) {
+    match key {
+        CardKey::Scan(s) => lock(state).session.remove_scan(s),
+        CardKey::Batch(b) => {
+            let n = lock(state).session.children(b);
+            if ask(
+                window,
+                &format!("Remove group {} and its {n} scan(s)?", b.0),
+                Ask::YesNo,
+            ) != Answer::Yes
+            {
+                return;
+            }
+            lock(state).session.remove_batch(b);
+            say(
+                window,
+                &format!(
+                    "Group {} removed with {n} scan(s) (Ctrl+Z brings it back).",
+                    b.0
+                ),
+            );
+        }
+    }
+    refresh_session(window, state);
+}
+
+/// Edit > Delete Selected Scans: the ticked cards; a ticked mother goes with its scans.
+fn delete_selected(window: &MainWindow, state: &SharedState) {
+    let Some((n, unsaved)) = lock(state).session.delete_plan() else {
+        say(window, "Tick the cards to delete first.");
+        return;
+    };
+    if unsaved > 0
+        && ask(
+            window,
+            &format!("Delete {n} scan(s)? {unsaved} of them are not saved."),
+            Ask::YesNo,
+        ) != Answer::Yes
+    {
+        return;
+    }
+    lock(state).session.delete_selected();
+    refresh_session(window, state);
+}
+
+/// Turns or flips the ticked scans (or the one shown); with the preview shown, how the next
+/// scans come out (ScanIt's own `_orient`).
+fn orient(window: &MainWindow, state: &SharedState, turn: Turn) {
+    let done = lock(state).session.orient(turn);
+    match done {
+        Oriented::Scans(_) => {}
+        Oriented::Preview => {
+            let text = {
+                let mut st = lock(state);
+                let (rotation, mirror) = oriented(turn, st.rotation, st.mirror);
+                st.rotation = rotation;
+                st.mirror = mirror;
+                orientation_text(rotation, mirror)
+            };
+            say(window, &format!("New scans: {text}"));
+        }
+    }
+    refresh_session(window, state);
+}
+
+fn orientation_text(rotation: Rotation, mirror: bool) -> String {
+    let degrees = CLOCKWISE.iter().position(|r| *r == rotation).unwrap_or(0) * 90;
+    if degrees == 0 && !mirror {
+        "as scanned".to_owned()
+    } else {
+        format!("{degrees} degrees{}", if mirror { ", flipped" } else { "" })
+    }
+}
+
+/// File > Add Pictures (or a mother's Open...): picture files join the list, e.g. to put them
+/// into one PDF with the scans (ScanIt's own `add_files`).
+fn add_files(window: &MainWindow, state: &SharedState, batch: Option<BatchKey>) {
+    let folder = lock(state).folder.clone();
+    let picked = rfd::FileDialog::new()
+        .set_title("Add Pictures")
+        .add_filter("Pictures", &["jpg", "jpeg", "png", "tif", "tiff", "bmp"])
+        .set_directory(&folder)
+        .set_parent(&window.window().window_handle())
+        .pick_files()
+        .unwrap_or_default();
+    for path in picked {
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "picture".to_owned());
+        let picture = match scanplus_io::read_picture(&path) {
+            Ok(p) => p,
+            Err(e) => {
+                ask(
+                    window,
+                    &format!(
+                        "Could not open {}:\n{e}",
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    ),
+                    Ask::Ok,
+                );
+                continue;
+            }
+        };
+        let mode = if picture.space == scanplus_raster::ColorSpace::Rgb {
+            ColorMode::Color
+        } else {
+            ColorMode::Gray
+        };
+        // the files' own resolution is not read (`ASAMALAR.md` > Açık kalemler): 300 dpi,
+        // ScanIt's own fallback
+        let settings = ScanSettings {
+            mode,
+            scan_dpi: 300,
+            preview_dpi: 300,
+            ..ScanSettings::default()
+        };
+        lock(state)
+            .session
+            .add_scan(picture, 300.0, &name, "", settings, batch, true);
+    }
+    refresh_session(window, state);
+}
+
+fn open_folder(window: &MainWindow, state: &SharedState) {
+    let folder = lock(state).folder.clone();
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        say(window, &format!("Could not make {}: {e}", folder.display()));
+        return;
+    }
+    if let Err(e) = std::process::Command::new("explorer.exe")
+        .arg(&folder)
+        .spawn()
+    {
+        say(window, &format!("Could not open the folder: {e}"));
+    }
+}
+
+/// Writes the given cards as `choice` into the output folder; marks the scans saved. Returns
+/// whether anything was written (ScanIt's own `save`).
+fn save_cards(
+    window: &MainWindow,
+    state: &SharedState,
+    keys: &[CardKey],
+    choice: SaveChoice,
+) -> bool {
+    let (items, options) = {
+        let st = lock(state);
+        let adjust = preview_adjust(window, &st);
+        (
+            saving::outputs(&st.session, keys, &adjust),
+            st.save_options(),
+        )
+    };
+    if items.is_empty() {
+        return false;
+    }
+    match saving::save(&items, choice, &options, None) {
+        Ok(written) => {
+            let scans: Vec<ScanKey> = items.iter().filter_map(|o| o.scan).collect();
+            lock(state).session.mark_saved(&scans);
+            let names: Vec<String> = written
+                .iter()
+                .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .collect();
+            say(window, &format!("Saved {}", names.join(", ")));
+            refresh_session(window, state);
+            !written.is_empty()
+        }
+        Err(e) => {
+            ask(window, &format!("Could not save the file:\n{e}"), Ask::Ok);
+            false
+        }
+    }
+}
+
+/// Whether the list may be emptied: nothing unsaved, or the person saved it as one PDF or
+/// let it go (ScanIt's own `maybe_discard`).
+fn maybe_discard(window: &MainWindow, state: &SharedState) -> bool {
+    let unsaved = lock(state).session.unsaved();
+    if unsaved.is_empty() {
+        return true;
+    }
+    match ask(
+        window,
+        &format!(
+            "{} scan(s) are not saved. Save them as one PDF now?
+
+Yes: save them, No: leave them unsaved, Cancel: go back.",
+            unsaved.len()
+        ),
+        Ask::SaveDiscardCancel,
+    ) {
+        Answer::Yes => {
+            let keys: Vec<CardKey> = unsaved.into_iter().map(CardKey::Scan).collect();
+            save_cards(window, state, &keys, SaveChoice::PdfOne)
+        }
+        Answer::No => true,
+        Answer::Cancel => false,
+    }
+}
+
+/// File > Close: removes every scan and group (asks when some are not saved).
+fn close_session(window: &MainWindow, state: &SharedState) {
+    if lock(state).job.is_some() || lock(state).session.is_empty() {
+        return;
+    }
+    if !maybe_discard(window, state) {
+        return;
+    }
+    {
+        let mut st = lock(state);
+        st.session.close();
+        st.crop = st.bed();
+    }
+    window.set_crop_size_index(0);
+    set_crop_fields(window, state);
+    refresh_session(window, state);
+    say(window, "Closed: the list is empty.");
+}
+
+// ------------------------------------------------------------------ scanning
+
+/// Starts a scan of `request` on the opened scanner, reporting progress to the window.
+fn start_job(window: &MainWindow, state: &SharedState, kind: JobKind) {
+    let device_index = window.get_device_index();
+    let Some((_, Ok(scanner))) = open_nth_device(true, device_index.max(0) as usize) else {
+        say(window, "No scanner is ready.");
+        log_line("scanner could not be opened for scanning");
+        return;
+    };
+    let (request, live) = match kind {
+        JobKind::Preview { settings, .. } => (settings.request(true), true),
+        JobKind::Scan { settings, .. } => (settings.request(false), false),
+    };
+
+    let progress_window = window.as_weak();
+    let progress_state = Arc::clone(state);
+    let on_progress = move |p: ScanProgress| {
+        let progress_window = progress_window.clone();
+        let progress_state = Arc::clone(&progress_state);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(window) = progress_window.upgrade() else {
+                return;
+            };
+            window.set_progress_visible(true);
+            window.set_progress_fraction(p.fraction as f32);
+            if !live {
+                return;
+            }
+            // the part scanned so far, kept in its place on the bed (ScanIt's own `show_live`)
+            let (w, h) =
+                render::thumbnail_size(p.partial.width, p.total_lines.max(p.partial.height));
+            window.set_view_image(render::live_thumbnail(&p.partial, p.total_lines));
+            window.set_has_image(true);
+            window.set_show_crop(true);
+            window.set_picture_w(w as f32);
+            window.set_picture_h(h as f32);
+            let bed = {
+                let mut st = lock(&progress_state);
+                st.view = None;
+                st.bed()
+            };
+            set_bed(&window, bed.w, bed.h);
+            update_zoom_text(&window);
+        });
+    };
+
+    let done_window = window.as_weak();
+    let done_state = Arc::clone(state);
+    let on_done = move |result: Result<Vec<Picture>, ScanError>| {
+        let done_window = done_window.clone();
+        let done_state = Arc::clone(&done_state);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(window) = done_window.upgrade() else {
+                return;
+            };
+            finish_scan(&window, &done_state, result);
+        });
+    };
+
+    let job = ScanJob::start(scanner, request, on_progress, on_done);
+    {
+        let mut st = lock(state);
+        st.job = Some(job);
+        st.job_kind = Some(kind);
+    }
+    window.set_progress_visible(true);
+    window.set_progress_fraction(0.0);
+    say(window, if live { "Previewing..." } else { "Scanning..." });
+    refresh_commands(window, state);
+}
+
+/// The Prescan bar's button: starts a prescan or full scan of the whole bed, or (while one
+/// runs) cancels it (ScanIt's own `start_preview` / `abort`).
+fn start_or_abort(window: &MainWindow, state: &SharedState) {
+    if let Some(job) = &lock(state).job {
+        job.cancel();
+        return;
+    }
+    let kind = {
+        let mut st = lock(state);
+        if st.capabilities.is_none() {
+            return;
+        }
+        st.session.show_preview();
+        JobKind::Preview {
+            full: st.mode.is_full(),
+            settings: scan_settings(window, &st),
+        }
+    };
+    refresh_session(window, state);
+    start_job(window, state, kind);
+}
+
+/// Adds the crop box to a group: cut out of its full scan, or scanned again (at `dpi`, the
+/// last one when `None`) after its prescan; cut out of the prescan too when that is fine
+/// enough (ScanIt's own `add_from`).
+fn add_from(window: &MainWindow, state: &SharedState, key: BatchKey, dpi: Option<u32>) {
+    if lock(state).job.is_some() {
+        return;
+    }
+    let (settings, scanner, cut) = {
+        let mut st = lock(state);
+        let Some(batch) = st.session.batch(key).cloned() else {
+            return;
+        };
+        st.session.show(CardKey::Batch(key));
+        if let Some(dpi) = dpi.filter(|_| !batch.full) {
+            st.scan_dpi = dpi;
+            st.store.put_text(Setting::ScanResolution, &dpi.to_string());
+        }
+        let mut settings = scan_settings(window, &st);
+        if batch.full {
+            settings.preview_dpi = batch.info.dpi;
+            settings.scan_dpi = batch.info.dpi;
+        } else {
+            settings.scan_dpi = st.scan_dpi;
+        }
+        let wanted = settings.request(false);
+        let cut = (batch.full
+            || (batch.info.dpi >= settings.scan_dpi
+                && batch.info.mode == wanted.mode
+                && batch.info.source == settings.source))
+            .then(|| {
+                scanplus_raster::from_preview(
+                    &batch.image,
+                    f64::from(batch.info.dpi),
+                    settings.crop,
+                    f64::from(settings.scan_dpi),
+                )
+            });
+        (settings, st.scanner_name(), cut.map(|c| (c, batch.full)))
+    };
+    if let Some((image, full)) = cut {
+        lock(state).session.add_scan(
+            image,
+            f64::from(settings.scan_dpi),
+            &stamp_name(clock::now()),
+            &scanner,
+            settings,
+            Some(key),
+            false,
+        );
+        let unsaved = lock(state).session.unsaved().len();
+        say(
+            window,
+            &if full {
+                format!(
+                    "Cut out of group {}. {unsaved} scan(s) not saved yet.",
+                    key.0
+                )
+            } else {
+                format!(
+                    "Taken from the preview (no new scan needed). {unsaved} scan(s) not saved yet."
+                )
+            },
+        );
+        refresh_session(window, state);
+        return;
+    }
+    if lock(state).capabilities.is_none() {
+        say(window, "No scanner is ready.");
+        return;
+    }
+    refresh_session(window, state);
+    start_job(
+        window,
+        state,
+        JobKind::Scan {
+            settings,
+            batch: Some(key),
+        },
+    );
+}
+
+/// A scan has finished, been cancelled with nothing in yet, or failed (ScanIt's own
+/// `on_scanned`): a prescan or full scan makes a new group, a scan of the crop box joins its
+/// group.
+fn finish_scan(window: &MainWindow, state: &SharedState, result: Result<Vec<Picture>, ScanError>) {
+    let (stopped, kind) = {
+        let mut st = lock(state);
+        let stopped = st.job.as_ref().is_some_and(ScanJob::is_cancelled);
+        st.job = None;
+        (stopped, st.job_kind.take())
+    };
+    window.set_progress_visible(false);
+    lock(state).view = None;
+    match (result, kind) {
+        (Ok(images), Some(JobKind::Preview { full, settings })) => {
+            if let Some(picture) = images.into_iter().next() {
+                let key = {
+                    let mut st = lock(state);
+                    let request = settings.request(true);
+                    let dpi = st
+                        .capabilities
+                        .as_ref()
+                        .map_or(request.dpi, |c| c.nearest_resolution(request.dpi));
+                    let info = PreviewInfo {
+                        dpi,
+                        mode: request.mode,
+                        source: request.source,
+                    };
+                    let adjust = preview_adjust(window, &st);
+                    st.session
+                        .add_batch(picture, info, full, clock::now(), &adjust)
+                };
+                let auto = CropSize::ALL.get(window.get_crop_size_index().max(0) as usize)
+                    == Some(&CropSize::Auto);
+                refresh_session(window, state);
+                if auto {
+                    find_originals(window, state);
+                }
+                let stopped = if stopped {
+                    " (stopped: only the part scanned so far)"
+                } else {
+                    ""
+                };
+                say(
+                    window,
+                    &format!(
+                        "Group {} done{stopped}. Draw the crop box, then press the + on its card.",
+                        key.0
+                    ),
+                );
+            }
+        }
+        (Ok(images), Some(JobKind::Scan { settings, batch })) => {
+            let scanner = lock(state).scanner_name();
+            for picture in images {
+                lock(state).session.add_scan(
+                    picture,
+                    f64::from(settings.scan_dpi),
+                    &stamp_name(clock::now()),
+                    &scanner,
+                    settings,
+                    batch,
+                    false,
+                );
+            }
+            let unsaved = lock(state).session.unsaved().len();
+            say(
+                window,
+                &format!("Scan done. {unsaved} scan(s) not saved yet."),
+            );
+        }
+        (Ok(_), None) => {}
+        (Err(ScanError::Cancelled), _) => say(window, "Stopped."),
+        (Err(ScanError::Failed(message)), _) => {
+            log_line(&format!("scan failed: {message}"));
+            say(window, &message);
+            ask(window, &message, Ask::Ok);
+        }
+    }
+    refresh_session(window, state);
+    let tool = lock(state).tool;
+    set_tool(window, state, tool);
+}
+
+/// Finds the originals on the bed from the group in the preview and draws the crop box around
+/// them (ScanIt's own `auto_crop_now`).
+fn find_originals(window: &MainWindow, state: &SharedState) {
+    let found = {
+        let st = lock(state);
+        let Some(batch) = st.session.current() else {
+            drop(st);
+            say(
+                window,
+                "Press Prescan first, then the originals can be found.",
+            );
+            window.set_crop_size_index(2);
+            return;
+        };
+        let small = &batch.small;
+        let dpi = f64::from(batch.info.dpi) * f64::from(small.width)
+            / f64::from(batch.image.width.max(1));
+        scanplus_raster::auto_crop(small, dpi.max(1.0), 24, 1.0).map(|a| (a, st.bed()))
+    };
+    let Some((area, bed)) = found else {
+        say(window, "Nothing found on the scanner bed.");
+        return;
+    };
+    lock(state).crop = area.clamped(bed.w, bed.h);
+    window.set_crop_size_index(2);
+    set_crop_fields(window, state);
+}
+
+/// The Color section changed: the preview and the groups' cards are drawn again a moment
+/// later (ScanIt's own `on_adjust_changed`); only new scans get the new colours.
+fn adjust_changed(window: &MainWindow, state: &SharedState) {
+    let weak = window.as_weak();
+    let state = Arc::clone(state);
+    ADJUST_TIMER.with(|timer| {
+        timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(ADJUST_DELAY_MS),
+            move || {
+                let Some(window) = weak.upgrade() else {
+                    return;
+                };
+                {
+                    let mut st = lock(&state);
+                    let adjust = preview_adjust(&window, &st);
+                    st.session.refresh_batch_thumbs(&adjust);
+                }
+                refresh_cards(&window, &state);
+                show_view(&window, &state);
+                update_crop_info(&window, &state);
+            },
+        );
+    });
+}
+
+/// The Filter section changed: it goes to the preview and the next scans, and to the ticked
+/// scans (or the one shown), only the setting that was changed (`AGENTS.md` değişmez 4).
+fn filter_changed(window: &MainWindow, state: &SharedState) {
+    let descreen = window.get_descreen();
+    let sharpen = sharpen_of(window.get_sharpen_index());
+    let changed = {
+        let mut st = lock(state);
+        let (old_descreen, old_sharpen) = st.filter_shown;
+        st.filter_shown = (descreen, sharpen);
+        let change = if descreen != old_descreen {
+            Some(FilterChange::Descreen(descreen))
+        } else if sharpen != old_sharpen {
+            Some(FilterChange::Sharpen(sharpen))
+        } else {
+            None
+        };
+        change.map_or(0, |c| st.session.apply_filter(c))
+    };
+    if changed > 0 {
+        say(window, &format!("Filter changed on {changed} scan(s)."));
+    }
+    refresh_session(window, state);
+    adjust_changed(window, state);
+}
+
+/// Stops a running scan and writes the settings the window holds (ScanIt's own `closeEvent`
+/// and `save_settings`).
+fn stop_and_remember(window: &MainWindow, state: &SharedState) {
+    let mut st = lock(state);
+    if let Some(job) = &st.job {
+        job.cancel();
+    }
+    st.store.put_text(
+        Setting::Splitter3,
+        &format!("{},{}", window.get_left_width(), window.get_right_width()),
+    );
+    let mut opened = Vec::new();
+    if window.get_filter_opened() {
+        opened.push(Part::Filter.stored_name().to_owned());
+    }
+    if window.get_crop_opened() {
+        opened.push(Part::Crop.stored_name().to_owned());
+    }
+    if window.get_color_opened() {
+        opened.push(Part::Color.stored_name().to_owned());
+    }
+    st.store.put_list(Setting::OpenSections, opened);
+    let folder = st.folder.to_string_lossy().into_owned();
+    st.store.put_text(Setting::Folder, &folder);
+}
+
+/// Two action lists as one, for turning a menu index back into the action it names.
+fn concat(a: &'static [Action], b: &'static [Action]) -> Vec<Action> {
+    a.iter().chain(b.iter()).copied().collect()
+}
+
+/// Dispatches `action` on the window behind `window_weak`, if both are still there.
+fn run_command(window_weak: &slint::Weak<MainWindow>, state: &SharedState, action: Option<Action>) {
+    let (Some(window), Some(action)) = (window_weak.upgrade(), action) else {
+        return;
+    };
+    dispatch(&window, action, state);
+}
+
+/// The folder scans are saved to when none was chosen: `Pictures\Scan+`.
+fn default_folder() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join("Pictures")
+        .join(FOLDER)
+}
+
+/// Wires a callback that only needs the window and the state.
+macro_rules! on {
+    ($window:expr, $state:expr, $setter:ident, |$w:ident, $s:ident $(, $arg:ident)*| $body:expr) => {{
+        let weak = $window.as_weak();
+        let state = Arc::clone(&$state);
+        $window.$setter(move |$($arg),*| {
+            let Some($w) = weak.upgrade() else {
+                return;
+            };
+            let $s = &state;
+            $body;
+        });
+    }};
+}
+
+/// Opens the main window and runs until it is closed. `demo_only` is `--demo` on the command
+/// line.
+pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
+    log_line(&format!("Scan+ baslatiliyor (--demo: {demo_only})"));
+    let window = MainWindow::new()?;
+    let store = Store::open();
+    let folder = store
+        .text(Setting::Folder)
+        .filter(|f| !f.trim().is_empty())
+        .map_or_else(default_folder, PathBuf::from);
+    // the default is "Scan | 300 dpi"; the last one only when the settings say to keep it
+    // (ScanIt's own `_load_settings`)
+    let remember = store.flag(Setting::RememberResolution, false);
+    let scan_dpi = store.int(Setting::ScanResolution, 300).max(1) as u32;
+    let mode = if remember {
+        let dpi = store.int(Setting::PreviewResolution, 300).max(1) as u32;
+        if store.flag(Setting::FullScan, true) {
+            PrescanMode::Full(dpi)
+        } else {
+            PrescanMode::Preview(dpi)
+        }
+    } else {
+        PrescanMode::Full(300)
+    };
+    let state: SharedState = Arc::new(Mutex::new(AppState {
+        store,
+        capabilities: None,
+        device_info: None,
+        crop: Rect::new(0.0, 0.0, FALLBACK_BED.0, FALLBACK_BED.1),
+        mode,
+        scan_dpi,
+        job: None,
+        job_kind: None,
+        tool: Tool::Select,
+        session: Session::new(),
+        rotation: Rotation::None,
+        mirror: false,
+        filter_shown: (false, Sharpen::None),
+        folder,
+        view: None,
+    }));
+
+    // ------------------------------------------------------------------ menus
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_file_command(move |index| {
+            run_command(
+                &weak,
+                &state,
+                concat(menu::FILE_A, menu::FILE_B)
+                    .get(index as usize)
+                    .copied(),
+            );
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_edit_command(move |index| {
+            run_command(
+                &weak,
+                &state,
+                concat(menu::EDIT_A, menu::EDIT_B)
+                    .get(index as usize)
+                    .copied(),
+            );
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_scan_command(move |index| {
+            run_command(
+                &weak,
+                &state,
+                concat(menu::SCAN_A, menu::SCAN_B)
+                    .get(index as usize)
+                    .copied(),
+            );
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_view_command(move |index| {
+            run_command(&weak, &state, menu::VIEW_A.get(index as usize).copied());
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_help_command(move |index| {
+            run_command(&weak, &state, menu::HELP_A.get(index as usize).copied());
+        });
+    }
+
+    // ---------------------------------------------------------------- toolbars
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_tool_picked(move |index| {
+            run_command(
+                &weak,
+                &state,
+                toolbar::MAIN_TOOLBAR.get(index as usize).copied().flatten(),
+            );
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_panel_tool_picked(move |index| {
+            run_command(
+                &weak,
+                &state,
+                toolbar::PANEL_TOP.get(index as usize).copied().flatten(),
+            );
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_bottom_tool_picked(move |index| {
+            run_command(
+                &weak,
+                &state,
+                toolbar::PANEL_BOTTOM.get(index as usize).copied().flatten(),
+            );
+        });
+    }
+
+    // ------------------------------------------------------------------ input
+    window.set_mode_items(ModelRc::new(VecModel::from(
+        [ColorMode::Color, ColorMode::Gray, ColorMode::BlackWhite]
+            .map(|m| slint::SharedString::from(m.label()))
+            .to_vec(),
+    )));
+    window.set_source_items(ModelRc::new(VecModel::from(vec![
+        slint::SharedString::from(Source::Flatbed.label()),
+    ])));
+    window.set_source_visible(false);
+    refresh_devices(&window, &state);
+    on!(window, state, on_refresh_devices, |w, s| refresh_devices(
+        &w, s
+    ));
+    on!(
+        window,
+        state,
+        on_device_chosen,
+        |w, s| refresh_capabilities(&w, s)
+    );
+    on!(window, state, on_input_changed, |w, s| {
+        adjust_changed(&w, s);
+        update_crop_info(&w, s);
+    });
+
+    // ------------------------------------------------------------------ sections
+    {
+        let opened: Vec<Part> = lock(&state)
+            .store
+            .list(Setting::OpenSections)
+            .iter()
+            .filter_map(|s| Part::parse(s))
+            .collect();
+        window.set_filter_opened(opened.contains(&Part::Filter));
+        window.set_crop_opened(opened.contains(&Part::Crop));
+        window.set_color_opened(opened.contains(&Part::Color));
+    }
+    window.set_sharpen_items(ModelRc::new(VecModel::from(
+        [Sharpen::None, Sharpen::Light, Sharpen::Strong]
+            .map(|s| slint::SharedString::from(s.label()))
+            .to_vec(),
+    )));
+    window.set_crop_size_items(ModelRc::new(VecModel::from(
+        CropSize::ALL
+            .iter()
+            .map(|c| slint::SharedString::from(c.label()))
+            .collect::<Vec<_>>(),
+    )));
+    set_crop_fields(&window, &state);
+    window.set_balance_items(ModelRc::new(VecModel::from(
+        [
+            ColorBalance::None,
+            ColorBalance::Neutral,
+            ColorBalance::White,
+        ]
+        .map(|b| slint::SharedString::from(b.label()))
+        .to_vec(),
+    )));
+    let defaults = Adjustments::default();
+    window.set_gamma(defaults.gamma as f32);
+    window.set_threshold(i32::from(defaults.threshold));
+    window.set_black_clip(defaults.black_clip as f32);
+    window.set_white_clip(defaults.white_clip as f32);
+    on!(window, state, on_filter_changed, |w, s| filter_changed(
+        &w, s
+    ));
+    on!(window, state, on_adjust_changed, |w, s| adjust_changed(
+        &w, s
+    ));
+    on!(window, state, on_reset_colors, |w, s| {
+        let d = Adjustments::default();
+        w.set_balance_index(0);
+        w.set_auto_levels(d.auto_levels);
+        w.set_black_clip(d.black_clip as f32);
+        w.set_white_clip(d.white_clip as f32);
+        w.set_brightness(d.brightness);
+        w.set_contrast(d.contrast);
+        w.set_gamma(d.gamma as f32);
+        w.set_threshold(i32::from(d.threshold));
+        w.set_invert(d.invert);
+        adjust_changed(&w, s);
+    });
+    on!(window, state, on_crop_typed, |w, s| {
+        let bed = lock(s).bed();
+        let parse = |t: slint::SharedString| t.trim().parse::<f64>().unwrap_or(0.0);
+        let rect = Rect::new(
+            parse(w.get_crop_x()),
+            parse(w.get_crop_y()),
+            parse(w.get_crop_w()),
+            parse(w.get_crop_h()),
+        )
+        .clamped(bed.w, bed.h);
+        lock(s).crop = rect;
+        w.set_crop_size_index(1);
+        set_crop_fields(&w, s);
+    });
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_crop_dragged(move |x_mm, y_mm, w_mm, h_mm| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let bed = lock(&state).bed();
+            let rect = Rect::new(
+                f64::from(x_mm),
+                f64::from(y_mm),
+                f64::from(w_mm),
+                f64::from(h_mm),
+            )
+            .clamped(bed.w, bed.h);
+            lock(&state).crop = rect;
+            window.set_crop_size_index(1);
+            set_crop_fields(&window, &state);
+        });
+    }
+    on!(window, state, on_whole_bed, |w, s| dispatch(
+        &w,
+        Action::WholeBed,
+        s
+    ));
+    on!(window, state, on_find_originals, |w, s| dispatch(
+        &w,
+        Action::FindOriginals,
+        s
+    ));
+    on!(window, state, on_crop_size_chosen, |w, s| {
+        if let Some(size) = CropSize::ALL.get(w.get_crop_size_index().max(0) as usize) {
+            match size {
+                CropSize::WholeBed => dispatch(&w, Action::WholeBed, s),
+                CropSize::Auto => dispatch(&w, Action::FindOriginals, s),
+                CropSize::Manual => {}
+                other => {
+                    if let Some(size_mm) = other.size_mm() {
+                        let bed = lock(s).bed();
+                        lock(s).crop = scan::centered(size_mm, bed.w, bed.h);
+                        set_crop_fields(&w, s);
+                    }
+                }
+            }
+        }
+    });
+
+    // -------------------------------------------------------------- prescan bar
+    on!(window, state, on_prescan_clicked, |w, s| start_or_abort(
+        &w, s
+    ));
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_prescan_dpi_picked(move |index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let picked = {
+                let st = lock(&state);
+                st.capabilities.as_ref().and_then(|caps| {
+                    scan::dpi_menu_lines(&caps.resolutions, st.mode)
+                        .get(index as usize)
+                        .copied()
+                })
+            };
+            if let Some(DpiMenuLine::Choice(mode, _)) = picked {
+                {
+                    let mut st = lock(&state);
+                    st.mode = mode;
+                    st.store.put_flag(Setting::FullScan, mode.is_full());
+                    st.store
+                        .put_text(Setting::PreviewResolution, &mode.dpi().to_string());
+                }
+                update_dpi_menu(&window, &state);
+                refresh_commands(&window, &state);
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- session panel
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_group_chosen(move |index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            lock(&state).session.choose_filter(index.max(0) as usize);
+            refresh_session(&window, &state);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_card_clicked(move |index, ctrl| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Some(key) = card_at(&state, index) {
+                lock(&state).session.click(key, ctrl);
+                refresh_session(&window, &state);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_card_ticked(move |index, on| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Some(key) = card_at(&state, index) {
+                lock(&state).session.set_tick(key, on);
+                refresh_cards(&window, &state);
+                refresh_commands(&window, &state);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_card_remove(move |index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Some(key) = card_at(&state, index) {
+                remove_card(&window, &state, key);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_card_add(move |index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Some(CardKey::Batch(b)) = card_at(&state, index) {
+                add_from(&window, &state, b, None);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_add_dpi_picked(move |index, line| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let dpi = usize::try_from(line)
+                .ok()
+                .and_then(|l| l.checked_sub(1))
+                .and_then(|l| {
+                    lock(&state)
+                        .capabilities
+                        .as_ref()
+                        .and_then(|c| c.resolutions.get(l).copied())
+                });
+            if let (Some(CardKey::Batch(b)), Some(dpi)) = (card_at(&state, index), dpi) {
+                add_from(&window, &state, b, Some(dpi));
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_card_menu_picked(move |index, which| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let Some(key) = card_at(&state, index) else {
+                return;
+            };
+            let list = match key {
+                CardKey::Batch(_) => menu::MOTHER_CARD_MENU,
+                CardKey::Scan(_) => menu::SCAN_CARD_MENU,
+            };
+            if let Some(command) = list.get(which.max(0) as usize).copied() {
+                card_command(&window, &state, key, command);
+            }
+            refresh_commands(&window, &state);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_card_dropped(move |index, dy| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let Some(CardKey::Scan(key)) = card_at(&state, index) else {
+                return;
+            };
+            let moved = {
+                let mut st = lock(&state);
+                let siblings = st.session.siblings(key);
+                let from = siblings.iter().position(|k| *k == key).unwrap_or(0);
+                let steps = (dy / CARD_STEP_PX).round() as i64;
+                let to = (from as i64 + steps)
+                    .clamp(0, siblings.len() as i64 - 1)
+                    .max(0);
+                st.session.move_scan(key, to as usize)
+            };
+            if moved {
+                say(&window, "Moved: Save and Print follow the new order.");
+            }
+            refresh_session(&window, &state);
+        });
+    }
+
+    window.set_has_image(false);
+    window.set_zoom_actual(false);
+    window.set_show_rulers(false);
+    update_zoom_text(&window);
+    update_bed(&window, &state);
+    refresh_session(&window, &state);
+
+    // left/right column widths, taken over from the splitter setting if there is one
+    if let Some(sizes) = lock(&state).store.text(Setting::Splitter3) {
+        let mut parts = sizes.split(',');
+        if let (Some(left), Some(right)) = (
+            parts.next().and_then(|v| v.trim().parse::<f32>().ok()),
+            parts.next().and_then(|v| v.trim().parse::<f32>().ok()),
+        ) {
+            window.set_left_width(left);
+            window.set_right_width(right);
+        }
+    }
+
+    window.window().on_close_requested({
+        let state = Arc::clone(&state);
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return slint::CloseRequestResponse::HideWindow;
+            };
+            if !maybe_discard(&window, &state) {
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            stop_and_remember(&window, &state);
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
+
+    window.run()
+}
