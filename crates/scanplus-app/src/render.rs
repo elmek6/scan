@@ -3,7 +3,7 @@
 //! time or, while it is still growing, its memory (`AGENTS.md`: bounded sizes). The picture
 //! kept for saving is never touched here; this module only ever makes a smaller copy of it.
 
-use scanplus_raster::Picture;
+use scanplus_raster::{ColorSpace, Picture};
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 /// No thumbnail shown in the view is wider or taller than this, in pixels. Big enough that an
@@ -20,7 +20,11 @@ const MAX_PAD_BYTES: u64 = 64 * 1024 * 1024;
 /// safe to, padded with white paper down to `total_lines` so it grows in place as the scan
 /// head moves (`AGENTS.md` değişmez 5; ScanIt's own `show_live`).
 #[must_use]
-pub fn live_thumbnail(partial: &Picture, total_lines: u32) -> Image {
+pub fn live_thumbnail(
+    partial: &Picture,
+    total_lines: u32,
+    turn: impl FnOnce(&Picture) -> Picture,
+) -> Image {
     let channels = partial.channels() as u64;
     let full_height = total_lines.max(partial.height);
     let padded_bytes = u64::from(partial.width) * u64::from(full_height) * channels;
@@ -29,7 +33,8 @@ pub fn live_thumbnail(partial: &Picture, total_lines: u32) -> Image {
     } else {
         partial.clone()
     };
-    thumbnail(&whole)
+    // turned after shrinking: a few million pixels at most, however big the scan
+    as_image(&turn(&shrunk(&whole)))
 }
 
 /// `picture`, shrunk (nearest-neighbour: a thumbnail for the screen, not a file compared
@@ -37,6 +42,11 @@ pub fn live_thumbnail(partial: &Picture, total_lines: u32) -> Image {
 /// untouched, at its own resolution, for whatever uses it afterwards.
 #[must_use]
 pub fn thumbnail(picture: &Picture) -> Image {
+    as_image(&shrunk(picture))
+}
+
+/// An RGB copy of `picture` no bigger than [`MAX_SIDE`] on a side (nearest-neighbour).
+fn shrunk(picture: &Picture) -> Picture {
     let (src_w, src_h) = (picture.width.max(1), picture.height.max(1));
     let scale = (f64::from(MAX_SIDE) / f64::from(src_w.max(src_h))).min(1.0);
     let dst_w = ((f64::from(src_w) * scale).round() as u32).max(1);
@@ -56,8 +66,13 @@ pub fn thumbnail(picture: &Picture) -> Image {
             }
         }
     }
+    Picture::from_bytes(dst_w, dst_h, ColorSpace::Rgb, data)
+}
+
+fn as_image(picture: &Picture) -> Image {
+    let rgb = picture.to_rgb();
     Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
-        &data, dst_w, dst_h,
+        &rgb.data, rgb.width, rgb.height,
     ))
 }
 
@@ -74,8 +89,6 @@ pub fn thumbnail_size(width: u32, height: u32) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use scanplus_raster::ColorSpace;
-
     use super::*;
 
     #[test]
@@ -96,7 +109,7 @@ mod tests {
     #[test]
     fn live_thumbnail_pads_a_small_partial_scan_white() {
         let partial = Picture::filled(4, 2, ColorSpace::Gray, &[0]);
-        let image = live_thumbnail(&partial, 8);
+        let image = live_thumbnail(&partial, 8, Picture::clone);
         assert_eq!(image.size().height, 8);
     }
 }

@@ -2,6 +2,7 @@
 //! picture back in for `Open...`. The pixel operations themselves live in `scanplus-raster`;
 //! this crate only knows file formats.
 
+mod dpi;
 mod pdf;
 mod png_out;
 mod tiff_out;
@@ -136,6 +137,15 @@ pub fn read_picture(path: &Path) -> io::Result<Picture> {
             Picture::from_bytes(rgb.width(), rgb.height(), ColorSpace::Rgb, rgb.into_raw())
         }
     })
+}
+
+pub use dpi::dpi_of;
+
+/// The resolution a picture file says it has, in dots per inch, as Pillow reads it (ScanIt's
+/// `Open...` uses it for the new scan); `None` when the file says none or cannot be read.
+#[must_use]
+pub fn read_dpi(path: &Path) -> Option<f64> {
+    dpi_of(&fs::read(path).ok()?)
 }
 
 /// Packs a `Bilevel` picture's bytes (one byte, 0 or 255, per pixel) into Pillow's `'1'` mode

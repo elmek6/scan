@@ -25,7 +25,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::action::{Action, Availability};
 use crate::clock;
-use crate::cropbox::{self, CropDrag};
+use crate::cropbox::{self, CropDrag, Grip, Shown};
 use crate::gesture::{Gestures, Outcome, PressMode};
 use crate::icons::icon_image;
 use crate::keep;
@@ -48,7 +48,7 @@ use crate::session::{
 use crate::store::Store;
 use crate::sysclip;
 use crate::toolbar;
-use crate::ui::{self, CardItem, MainWindow, MenuSlot, ToolItem, ToolKind};
+use crate::ui::{self, CardItem, Icons, MainWindow, MenuSlot, ToolItem, ToolKind};
 use crate::winprint::{self, Caps};
 
 const FOLDER: &str = "Scan+";
@@ -205,6 +205,19 @@ struct AppState {
 }
 
 impl AppState {
+    /// How the preview shows the bed: turned and mirrored as new scans will be.
+    fn shown(&self) -> Shown {
+        let bed = self.bed();
+        Shown {
+            bed: (bed.w, bed.h),
+            turns: CLOCKWISE
+                .iter()
+                .position(|r| *r == self.rotation)
+                .unwrap_or(0),
+            mirror: self.mirror,
+        }
+    }
+
     fn bed(&self) -> Rect {
         self.capabilities.as_ref().map_or_else(
             || Rect::new(0.0, 0.0, FALLBACK_BED.0, FALLBACK_BED.1),
@@ -552,8 +565,8 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
             window.set_crop_size_index(0);
             set_crop_fields(window, state);
         }
-        Action::FitToWindow => window.set_zoom_actual(false),
-        Action::ActualSize => window.set_zoom_actual(true),
+        Action::FitToWindow => window.invoke_fit_view(),
+        Action::ActualSize => window.invoke_set_percent(100.0),
         Action::ShowCoordinateRulers => {
             window.set_show_rulers(!window.get_show_rulers());
         }
@@ -741,8 +754,8 @@ fn refresh_capabilities(window: &MainWindow, state: &SharedState) {
 // ------------------------------------------------------------------ crop and view
 
 fn update_bed(window: &MainWindow, state: &SharedState) {
-    let bed = lock(state).bed();
-    set_bed(window, bed.w, bed.h);
+    let (w, h) = lock(state).shown().size();
+    set_bed(window, w, h);
 }
 
 fn set_bed(window: &MainWindow, w: f64, h: f64) {
@@ -757,21 +770,53 @@ fn mm_point(x: f32, y: f32) -> (f64, f64) {
     (f64::from(x), f64::from(y))
 }
 
-/// Draws `crop` as the crop box and writes it in the Crop section's boxes.
-fn show_crop_box(window: &MainWindow, crop: Rect) {
+/// Writes `crop` (bed mm) in the Crop section's boxes and draws it where it is `shown`.
+fn show_crop_box(window: &MainWindow, crop: Rect, shown: Rect) {
     window.set_crop_x(format!("{:.1}", crop.x).into());
     window.set_crop_y(format!("{:.1}", crop.y).into());
     window.set_crop_w(format!("{:.1}", crop.w).into());
     window.set_crop_h(format!("{:.1}", crop.h).into());
-    window.set_crop_x_mm(crop.x as f32);
-    window.set_crop_y_mm(crop.y as f32);
-    window.set_crop_w_mm(crop.w as f32);
-    window.set_crop_h_mm(crop.h as f32);
+    window.set_crop_x_mm(shown.x as f32);
+    window.set_crop_y_mm(shown.y as f32);
+    window.set_crop_w_mm(shown.w as f32);
+    window.set_crop_h_mm(shown.h as f32);
+}
+
+/// An arrow key on the crop box: moves it by a pixel of the preview (Shift: ten), or with Ctrl
+/// its bottom right corner (ScanIt's own `PreviewPane.keyPressEvent`).
+fn crop_key(window: &MainWindow, state: &SharedState, way: (i32, i32), shift: bool, ctrl: bool) {
+    let moved = {
+        let st = lock(state);
+        let shown = st.shown();
+        let dpi = st.session.current().map_or(300, |b| b.info.dpi.max(1));
+        let step =
+            scanplus_core::model::MM_PER_INCH / f64::from(dpi) * if shift { 10.0 } else { 1.0 };
+        let grip = if ctrl { Grip::BottomRight } else { Grip::Move };
+        shown.to_bed(cropbox::dragged(
+            grip,
+            shown.to_display(st.crop),
+            f64::from(way.0) * step,
+            f64::from(way.1) * step,
+            shown.size(),
+        ))
+    };
+    if moved.w < cropbox::MIN_MM || moved.h < cropbox::MIN_MM {
+        return;
+    }
+    let changed = lock(state).crop != moved;
+    lock(state).crop = moved;
+    if changed {
+        window.set_crop_size_index(1);
+    }
+    set_crop_fields(window, state);
 }
 
 fn set_crop_fields(window: &MainWindow, state: &SharedState) {
-    let crop = lock(state).crop;
-    show_crop_box(window, crop);
+    let (crop, shown) = {
+        let st = lock(state);
+        (st.crop, st.shown())
+    };
+    show_crop_box(window, crop, shown.to_display(crop));
     update_crop_info(window, state);
 }
 
@@ -891,12 +936,10 @@ fn ui_adjust(window: &MainWindow, st: &AppState) -> Adjustments {
 
 /// The corrections the preview is drawn with: the settings column's, without the turn (the
 /// crop box is drawn on the bed as it lies; `ASAMALAR.md` > Açık kalemler).
+/// The preview's corrections: the scans' own, turned and mirrored like them (ScanIt's own
+/// `refresh_display`).
 fn preview_adjust(window: &MainWindow, st: &AppState) -> Adjustments {
-    Adjustments {
-        rotation: Rotation::None,
-        mirror: false,
-        ..ui_adjust(window, st)
-    }
+    ui_adjust(window, st)
 }
 
 fn sharpen_of(index: i32) -> Sharpen {
@@ -994,22 +1037,21 @@ fn show_view(window: &MainWindow, state: &SharedState) {
             };
             let picture = scanplus_raster::apply(&batch.small, adjust);
             let k = scanplus_core::model::MM_PER_INCH / f64::from(batch.info.dpi.max(1));
-            let bed = (
-                f64::from(batch.image.width) * k,
-                f64::from(batch.image.height) * k,
-            );
+            let turned = st.shown().turns % 2 == 1;
+            let (w, h) = (batch.image.width, batch.image.height);
+            let (w, h) = if turned { (h, w) } else { (w, h) };
             window.set_view_label(batch.tip().into());
             show_picture(window, &picture);
-            window.set_picture_full_w(batch.image.width as f32);
-            set_bed(window, bed.0, bed.1);
+            window.set_picture_full_w(w as f32);
+            set_bed(window, f64::from(w) * k, f64::from(h) * k);
             window.set_show_crop(true);
         }
         ViewSig::Empty => {
             window.set_has_image(false);
             window.set_view_label("".into());
             window.set_show_crop(true);
-            let bed = st.bed();
-            set_bed(window, bed.w, bed.h);
+            let (w, h) = st.shown().size();
+            set_bed(window, w, h);
         }
     }
     let draggable = st.tool == Tool::Select && window.get_has_image() && window.get_show_crop();
@@ -1616,8 +1658,27 @@ fn refresh_cards(window: &MainWindow, state: &SharedState) {
     let st = lock(state);
     let session = &st.session;
     let mut seen = Vec::new();
-    let items: Vec<CardItem> = session
-        .rows()
+    let rows = session.rows();
+    // the + in the middle of the crop box is the current group's own (ScanIt's `add_icon`)
+    let current = session.current().map(|b| (CardKey::Batch(b.key), b.full));
+    let mother = current.and_then(|(key, full)| {
+        rows.iter()
+            .position(|row| matches!(row, Row::Card(card) if card.key == key))
+            .map(|line| (line, full))
+    });
+    let icons = window.global::<Icons>();
+    match mother {
+        Some((line, full)) => {
+            window.set_crop_add_card(i32::try_from(line).unwrap_or(-1));
+            window.set_crop_add_icon(if full {
+                icons.get_add()
+            } else {
+                icons.get_image_add()
+            });
+        }
+        None => window.set_crop_add_card(-1),
+    }
+    let items: Vec<CardItem> = rows
         .into_iter()
         .map(|row| match row {
             Row::Separator => CardItem {
@@ -1836,6 +1897,10 @@ fn orient(window: &MainWindow, state: &SharedState, turn: Turn) {
                 orientation_text(rotation, mirror)
             };
             say(window, &format!("New scans: {text}"));
+            window.invoke_fit_view();
+            refresh_session(window, state);
+            set_crop_fields(window, state);
+            return;
         }
     }
     refresh_session(window, state);
@@ -1887,17 +1952,19 @@ fn add_files(window: &MainWindow, state: &SharedState, batch: Option<BatchKey>) 
         } else {
             ColorMode::Gray
         };
-        // the files' own resolution is not read (`ASAMALAR.md` > Açık kalemler): 300 dpi,
-        // ScanIt's own fallback
+        // the file's own resolution, rounded as Python does; 300 when it says none (ScanIt's own)
+        let dpi = scanplus_io::read_dpi(&path)
+            .map(f64::round_ties_even)
+            .filter(|d| (1.0..=100_000.0).contains(d))
+            .map_or(300, |d| d as u32);
         let settings = ScanSettings {
             mode,
-            scan_dpi: 300,
-            preview_dpi: 300,
+            scan_dpi: dpi,
             ..ScanSettings::default()
         };
         lock(state)
             .session
-            .add_scan(picture, 300.0, &name, "", settings, batch, true);
+            .add_scan(picture, f64::from(dpi), &name, "", settings, batch, true);
     }
     refresh_session(window, state);
 }
@@ -2878,20 +2945,35 @@ fn start_job(window: &MainWindow, state: &SharedState, kind: JobKind) {
                 return;
             }
             // the part scanned so far, kept in its place on the bed (ScanIt's own `show_live`)
-            let (w, h) =
-                render::thumbnail_size(p.partial.width, p.total_lines.max(p.partial.height));
-            window.set_view_image(render::live_thumbnail(&p.partial, p.total_lines));
-            window.set_has_image(true);
-            window.set_show_crop(true);
-            window.set_picture_w(w as f32);
-            window.set_picture_h(h as f32);
-            window.set_picture_full_w(p.partial.width as f32);
-            let bed = {
+            // turned and mirrored as the scans will be, like the preview it becomes
+            let (turn, shown) = {
                 let mut st = lock(&progress_state);
                 st.view = None;
-                st.bed()
+                let turn = Adjustments {
+                    rotation: st.rotation,
+                    mirror: st.mirror,
+                    ..Adjustments::default()
+                };
+                (turn, st.shown())
             };
-            set_bed(&window, bed.w, bed.h);
+            let image = render::live_thumbnail(&p.partial, p.total_lines, |whole| {
+                scanplus_raster::apply(whole, &turn)
+            });
+            let size = image.size();
+            let full_h = p.total_lines.max(p.partial.height);
+            let full_w = if shown.turns % 2 == 1 {
+                full_h
+            } else {
+                p.partial.width
+            };
+            window.set_view_image(image);
+            window.set_has_image(true);
+            window.set_show_crop(true);
+            window.set_picture_w(size.width as f32);
+            window.set_picture_h(size.height as f32);
+            window.set_picture_full_w(full_w as f32);
+            let (w, h) = shown.size();
+            set_bed(&window, w, h);
         });
     };
 
@@ -3523,42 +3605,53 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
     {
         let state = Arc::clone(&state);
         window.on_crop_hover(move |x, y, gx, gy| {
-            let (crop, bed) = {
+            let (crop, shown) = {
                 let st = lock(&state);
-                (st.crop, st.bed())
+                (st.crop, st.shown())
             };
-            cropbox::grip_at(crop, mm_point(x, y), mm_point(gx, gy), (bed.w, bed.h))
-                .pointer()
-                .index()
+            cropbox::grip_at(
+                shown.to_display(crop),
+                mm_point(x, y),
+                mm_point(gx, gy),
+                shown.size(),
+            )
+            .pointer()
+            .index()
         });
     }
     on!(window, state, on_crop_press, |_w, s, x, y, gx, gy| {
         let mut st = lock(s);
-        let bed = st.bed();
+        let shown = st.shown();
         st.crop_drag = Some(CropDrag::press(
-            st.crop,
+            shown.to_display(st.crop),
             mm_point(x, y),
             mm_point(gx, gy),
-            (bed.w, bed.h),
+            shown.size(),
         ));
     });
     on!(window, state, on_crop_move, |w, s, x, y| {
-        let shown = {
+        let (dragged, shown) = {
             let st = lock(s);
-            let bed = st.bed();
-            st.crop_drag.map(|d| d.at(mm_point(x, y), (bed.w, bed.h)))
+            let shown = st.shown();
+            (
+                st.crop_drag.map(|d| d.at(mm_point(x, y), shown.size())),
+                shown,
+            )
         };
-        if let Some(rect) = shown {
-            show_crop_box(&w, rect);
+        if let Some(rect) = dragged {
+            show_crop_box(&w, shown.to_bed(rect), rect);
         }
+    });
+    on!(window, state, on_crop_key, |w, s, dx, dy, shift, ctrl| {
+        crop_key(&w, s, (dx, dy), shift, ctrl);
     });
     on!(window, state, on_crop_release, |w, s, x, y| {
         let kept = {
             let mut st = lock(s);
-            let bed = st.bed();
+            let shown = st.shown();
             st.crop_drag
                 .take()
-                .map(|d| d.release(mm_point(x, y), (bed.w, bed.h)))
+                .map(|d| shown.to_bed(d.release(mm_point(x, y), shown.size())))
         };
         if let Some(rect) = kept {
             let changed = lock(s).crop != rect;
@@ -3902,7 +3995,6 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
     }
 
     window.set_has_image(false);
-    window.set_zoom_actual(false);
     window.set_show_rulers(false);
     update_bed(&window, &state);
     refresh_session(&window, &state);

@@ -95,11 +95,69 @@ export struct ToolItem {
     menu: bool,
 }
 
+/// The small note that appears when the mouse rests on something (drawn by `MainWindow`).
+global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    // set by the hovered owner every 150 ms; the window drops a note nobody keeps fresh (its
+    // owner may be gone without ever being un-hovered, as when a card list is rebuilt under it)
+    in-out property <bool> fresh;
+}
+
+/// Fills the thing it is put in; shows `text` as a note below it once the mouse has rested there.
+component HoverTip inherits Rectangle {
+    in property <bool> hovered;
+    in property <string> text;
+    Timer {
+        // ScanIt's own QuickTipStyle: a note after 150 ms (Qt's own is 700)
+        interval: 150ms;
+        running: root.hovered && root.text != "";
+        triggered => {
+            Tip.x = root.absolute-position.x;
+            Tip.y = root.absolute-position.y + root.height + 4px;
+            Tip.text = root.text;
+            Tip.fresh = true;
+        }
+    }
+
+    changed hovered => {
+        if (!root.hovered) {
+            Tip.text = "";
+        }
+    }
+}
+
+/// One edge of the crop box's "marching ants": black dashes 4 px long, 4 px apart, laid on its
+/// white line (ScanIt draws a dashed pen whose offset steps on a timer).
+component AntsEdge inherits Rectangle {
+    // the edge's length, in px
+    in property <float> span;
+    // where the dash pattern stands at the edge's start, 0 to 8 px
+    in property <float> shift;
+    in property <bool> vertical;
+    // the edge is walked from its far end (the bottom and the left edge, going round the box)
+    in property <bool> reversed;
+    for k in Math.ceil(root.span / 8) + 1: Rectangle {
+        property <float> t: k * 8 - root.shift;
+        property <float> s0: max(t, 0);
+        property <float> s1: min(t + 4, root.span);
+        property <float> at: root.reversed ? root.span - s1 : s0;
+        visible: s1 > s0;
+        x: root.vertical ? 0 : at * 1px;
+        y: root.vertical ? at * 1px : 0;
+        width: root.vertical ? 1px : max(s1 - s0, 0) * 1px;
+        height: root.vertical ? max(s1 - s0, 0) * 1px : 1px;
+        background: black;
+    }
+}
+
 /// A flat toolbar icon that lights up under the mouse, as ScanIt's own `QToolButton` (auto-raise).
 component ToolButton inherits Rectangle {
     in property <ToolItem> item;
     callback clicked();
     callback menu-clicked(length, length);
+    property <bool> arrow-hover;
     height: 30px;
     border-radius: 2px;
     border-width: 1px;
@@ -146,11 +204,21 @@ component ToolButton inherits Rectangle {
 
             arrow := TouchArea {
                 enabled: item.enabled;
+                changed has-hover => {
+                    root.arrow-hover = self.has-hover;
+                }
                 clicked => {
                     root.menu-clicked(root.absolute-position.x, root.absolute-position.y + root.height);
                 }
             }
         }
+    }
+
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: (touch.has-hover || arrow-hover) && !touch.pressed;
+        text: item.tip;
     }
 
     accessible-role: button;
@@ -302,6 +370,13 @@ component CardButton inherits Rectangle {
         }
     }
 
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: touch.has-hover && !touch.pressed;
+        text: root.tip;
+    }
+
     accessible-role: button;
     accessible-label: root.tip;
     accessible-action-default => {
@@ -324,6 +399,8 @@ component Card inherits Rectangle {
     callback menu(length, length);
     callback add(length, length);
     callback dropped(length);
+    // while dragging: where the mouse is, in the window (the list scrolls near its edges)
+    callback drag-moved(length);
     property <length> thumb: card.mother ? 150px : 130px;
     property <length> drag-y: 0px;
     property <bool> dragging;
@@ -364,6 +441,7 @@ component Card inherits Rectangle {
                     }
                     if root.dragging {
                         root.drag-y = self.mouse-y - self.pressed-y;
+                        root.drag-moved(self.absolute-position.y + self.mouse-y);
                     }
                 }
             }
@@ -441,6 +519,13 @@ component Card inherits Rectangle {
                 root.add(self.absolute-position.x, self.absolute-position.y + self.height);
             }
         }
+    }
+
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: touch.has-hover && !touch.pressed && !root.dragging;
+        text: root.card.tip;
     }
 
     accessible-role: list-item;
@@ -901,7 +986,27 @@ export component MainWindow inherits Window {
     in property <float> picture-full-w: 1;
     in property <float> bed-w: 216;
     in property <float> bed-h: 297;
-    in property <bool> zoom-actual;
+    // how much bigger than "fit to the view" the picture is drawn (ScanIt's own `ImagePane.zoom`)
+    in-out property <float> zoom: 1;
+    // the zoom before "1:1" was chosen with the zoom button, to go back to (0: none)
+    property <float> zoom-before;
+    public function set-percent(percent: float) {
+        viewport.zoom-at(percent / 100 / max(viewport.fit-scale / viewport.actual-scale, 0.000001), viewport.avail-w * 0.5px, viewport.avail-h * 0.5px);
+    }
+    public function fit-view() {
+        root.zoom-before = 0;
+        viewport.fit();
+    }
+    // 1:1, or back to the zoom it had before when it is at 1:1 already
+    public function toggle-actual() {
+        if abs(viewport.percent - 100) < 0.5 && root.zoom-before > 0 {
+            viewport.zoom-at(root.zoom-before, viewport.avail-w * 0.5px, viewport.avail-h * 0.5px);
+            root.zoom-before = 0;
+            return;
+        }
+        root.zoom-before = root.zoom;
+        root.set-percent(100);
+    }
     in property <bool> crop-draggable;
     // the Hold tool: a drag moves the picture in the view
     in property <bool> view-hold;
@@ -919,6 +1024,11 @@ export component MainWindow inherits Window {
     callback crop-press(float, float, float, float);
     callback crop-move(float, float);
     callback crop-release(float, float);
+    // an arrow key on the crop box: which way, Shift, Ctrl
+    callback crop-key(int, int, bool, bool);
+    // the + in the middle of the crop box (the group's own +): its card in the list, -1 for none
+    in property <image> crop-add-icon;
+    in property <int> crop-add-card: -1;
     property <int> crop-pointer;
 
     // --------------------------------------------------------- session panel
@@ -1648,7 +1758,19 @@ export component MainWindow inherits Window {
                             property <float> fit-scale: root.picture-w > 0 && root.picture-h > 0 ? min(avail-w / root.picture-w, avail-h / root.picture-h) : 1;
                             // "Actual Size": one pixel of the picture itself (not of its thumbnail) on one screen pixel
                             property <float> actual-scale: root.picture-w > 0 ? max(root.picture-full-w, 1) / root.picture-w : 1;
-                            property <float> scale: root.zoom-actual ? actual-scale : fit-scale;
+                            property <float> scale: fit-scale * root.zoom;
+                            // fit to the view, or smaller down to 1:1 when fitting enlarges a small picture
+                            // the step of the crop box's marching ants
+                            property <int> ants;
+                            Timer {
+                                interval: 120ms;
+                                running: root.has-image && root.show-crop && !root.save-visible;
+                                triggered => {
+                                    viewport.ants = Math.mod(viewport.ants + 1, 8);
+                                }
+                            }
+
+                            property <float> min-zoom: min(1, actual-scale / max(fit-scale, 0.000001));
                             property <float> disp-w: root.picture-w * scale;
                             property <float> disp-h: root.picture-h * scale;
                             property <float> px-per-mm-x: root.bed-w > 0 ? disp-w / root.bed-w : 1;
@@ -1665,6 +1787,70 @@ export component MainWindow inherits Window {
                             property <length> view-y;
                             property <length> pan-from-x;
                             property <length> pan-from-y;
+                            // a pan with the middle button or Ctrl: where the mouse was, in the window
+                            property <bool> panning;
+                            property <length> pan-mouse-x;
+                            property <length> pan-mouse-y;
+                            function clamp-view() {
+                                viewport.view-x = max(min((avail-w - disp-w) * 1px, 0px), min(0px, viewport.view-x));
+                                viewport.view-y = max(min((avail-h - disp-h) * 1px, 0px), min(0px, viewport.view-y));
+                            }
+                            // zoom to `z`; the point of the picture at (px, py) of the view stays there
+                            function zoom-at(z: float, px: length, py: length) {
+                                let fx = (px - viewport.view-x - viewport.pic-x) / max(disp-w * 1px, 1px);
+                                let fy = (py - viewport.view-y - viewport.pic-y) / max(disp-h * 1px, 1px);
+                                root.zoom = max(min-zoom, min(64, z));
+                                viewport.view-x = px - viewport.pic-x - fx * disp-w * 1px;
+                                viewport.view-y = py - viewport.pic-y - fy * disp-h * 1px;
+                                clamp-view();
+                                root.zoom-text = root.zoom-words();
+                            }
+                            // ScanIt's own `wheelEvent`: a notch (60 px here) zooms by a quarter,
+                            // stopping at "fit" on the way
+                            function wheel(delta: length, px: length, py: length) {
+                                let steps = delta / 60px;
+                                if steps == 0 {
+                                    return;
+                                }
+                                let z = root.zoom * Math.pow(1.25, steps);
+                                zoom-at((root.zoom - 1) * (z - 1) < 0 ? 1 : z, px, py);
+                            }
+                            function pan-start(wx: length, wy: length) {
+                                viewport.panning = true;
+                                viewport.pan-from-x = viewport.view-x;
+                                viewport.pan-from-y = viewport.view-y;
+                                viewport.pan-mouse-x = wx;
+                                viewport.pan-mouse-y = wy;
+                            }
+                            function pan-to(wx: length, wy: length) {
+                                viewport.view-x = viewport.pan-from-x + wx - viewport.pan-mouse-x;
+                                viewport.view-y = viewport.pan-from-y + wy - viewport.pan-mouse-y;
+                                clamp-view();
+                            }
+                            // the middle button, or the left one with Ctrl, holds the picture (ScanIt's
+                            // own `start_pan`); true when the event was taken for that
+                            function pan-event(event: PointerEvent, wx: length, wy: length) -> bool {
+                                if event.kind == PointerEventKind.down && (event.button == PointerEventButton.middle || (event.button == PointerEventButton.left && event.modifiers.control)) {
+                                    pan-start(wx, wy);
+                                    return true;
+                                }
+                                if viewport.panning {
+                                    if event.kind == PointerEventKind.move {
+                                        pan-to(wx, wy);
+                                    }
+                                    if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                                        viewport.panning = false;
+                                    }
+                                    return true;
+                                }
+                                return false;
+                            }
+                            function fit() {
+                                root.zoom = 1;
+                                viewport.view-x = 0;
+                                viewport.view-y = 0;
+                                root.zoom-text = root.zoom-words();
+                            }
                             // the ruler's marks (ScanIt's own `paint_ruler`): a tick every 1-100 mm, at least 5 px
                             // apart, and a cm number every 10-500 mm, at least 45 px apart
                             property <float> px-per-mm: px-per-mm-x;
@@ -1701,6 +1887,24 @@ export component MainWindow inherits Window {
                                         width: 100%;
                                         height: 100%;
                                         image-fit: ImageFit.fill;
+                                    }
+
+                                    // under the tools: the wheel, the middle button and a double click work
+                                    // whichever tool is on
+                                    TouchArea {
+                                        mouse-cursor: viewport.panning ? MouseCursor.grabbing : MouseCursor.default;
+                                        scroll-event(event) => {
+                                            viewport.wheel(event.delta-y, self.mouse-x + viewport.pic-x + viewport.view-x, self.mouse-y + viewport.pic-y + viewport.view-y);
+                                            return accept;
+                                        }
+                                        double-clicked => {
+                                            viewport.fit();
+                                        }
+                                        pointer-event(event) => {
+                                            if viewport.pan-event(event, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y) {
+                                                return;
+                                            }
+                                        }
                                     }
 
                                     // the crop box (ScanIt's own `PreviewPane.paint_over`): the bed around it
@@ -1750,13 +1954,38 @@ export component MainWindow inherits Window {
                                             height: parent.bh;
                                             border-width: 1px;
                                             border-color: white;
-                                            Rectangle {
-                                                x: 1px;
-                                                y: 1px;
-                                                width: max(parent.width - 2px, 0);
-                                                height: max(parent.height - 2px, 0);
-                                                border-width: 1px;
-                                                border-color: black;
+                                            property <float> w: self.width / 1px;
+                                            property <float> h: self.height / 1px;
+                                            AntsEdge {
+                                                x: 0;
+                                                y: 0;
+                                                span: parent.w;
+                                                shift: Math.mod(viewport.ants, 8);
+                                            }
+
+                                            AntsEdge {
+                                                x: parent.width - 1px;
+                                                y: 0;
+                                                span: parent.h;
+                                                shift: Math.mod(parent.w + viewport.ants, 8);
+                                                vertical: true;
+                                            }
+
+                                            AntsEdge {
+                                                x: 0;
+                                                y: parent.height - 1px;
+                                                span: parent.w;
+                                                shift: Math.mod(parent.w + parent.h + viewport.ants, 8);
+                                                reversed: true;
+                                            }
+
+                                            AntsEdge {
+                                                x: 0;
+                                                y: 0;
+                                                span: parent.h;
+                                                shift: Math.mod(2 * parent.w + parent.h + viewport.ants, 8);
+                                                vertical: true;
+                                                reversed: true;
                                             }
                                         }
 
@@ -1790,7 +2019,18 @@ export component MainWindow inherits Window {
                                         }
                                         scan-touch := TouchArea {
                                             enabled: !root.show-crop;
+                                            mouse-cursor: viewport.panning ? MouseCursor.grabbing : MouseCursor.default;
+                                            scroll-event(event) => {
+                                                viewport.wheel(event.delta-y, self.mouse-x + viewport.pic-x + viewport.view-x, self.mouse-y + viewport.pic-y + viewport.view-y);
+                                                return accept;
+                                            }
+                                            double-clicked => {
+                                                viewport.fit();
+                                            }
                                             pointer-event(event) => {
+                                                if viewport.pan-event(event, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y) {
+                                                    return;
+                                                }
                                                 if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                                                     scan-keys.focus();
                                                     root.view-press(self.mouse-x / holder.width, self.mouse-y / holder.height, event.modifiers.shift, viewport.scale);
@@ -1800,10 +2040,37 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                             moved => {
-                                                if self.pressed {
+                                                if self.pressed && !viewport.panning {
                                                     root.view-move(self.mouse-x / holder.width, self.mouse-y / holder.height, false);
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    // the arrow keys move the crop box by a pixel of the preview, Shift by ten;
+                                    // with Ctrl they move its bottom right corner (ScanIt's own `keyPressEvent`)
+                                    crop-keys := FocusScope {
+                                        width: 0;
+                                        height: 0;
+                                        enabled: root.crop-draggable;
+                                        key-pressed(event) => {
+                                            if event.text == Key.LeftArrow {
+                                                root.crop-key(-1, 0, event.modifiers.shift, event.modifiers.control);
+                                                return accept;
+                                            }
+                                            if event.text == Key.RightArrow {
+                                                root.crop-key(1, 0, event.modifiers.shift, event.modifiers.control);
+                                                return accept;
+                                            }
+                                            if event.text == Key.UpArrow {
+                                                root.crop-key(0, -1, event.modifiers.shift, event.modifiers.control);
+                                                return accept;
+                                            }
+                                            if event.text == Key.DownArrow {
+                                                root.crop-key(0, 1, event.modifiers.shift, event.modifiers.control);
+                                                return accept;
+                                            }
+                                            return reject;
                                         }
                                     }
 
@@ -1811,8 +2078,21 @@ export component MainWindow inherits Window {
                                     // a drag draws a new one; 7 px around an edge counts as on it
                                     drag := TouchArea {
                                         enabled: root.crop-draggable;
-                                        mouse-cursor: root.crop-pointer == 1 ? MouseCursor.move : root.crop-pointer == 2 ? MouseCursor.ew-resize : root.crop-pointer == 3 ? MouseCursor.ns-resize : root.crop-pointer == 4 ? MouseCursor.nwse-resize : root.crop-pointer == 5 ? MouseCursor.nesw-resize : MouseCursor.crosshair;
+                                        mouse-cursor: viewport.panning ? MouseCursor.grabbing : root.crop-pointer == 1 ? MouseCursor.move : root.crop-pointer == 2 ? MouseCursor.ew-resize : root.crop-pointer == 3 ? MouseCursor.ns-resize : root.crop-pointer == 4 ? MouseCursor.nwse-resize : root.crop-pointer == 5 ? MouseCursor.nesw-resize : MouseCursor.crosshair;
+                                        scroll-event(event) => {
+                                            viewport.wheel(event.delta-y, self.mouse-x + viewport.pic-x + viewport.view-x, self.mouse-y + viewport.pic-y + viewport.view-y);
+                                            return accept;
+                                        }
+                                        double-clicked => {
+                                            viewport.fit();
+                                        }
                                         pointer-event(event) => {
+                                            if viewport.pan-event(event, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y) {
+                                                return;
+                                            }
+                                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                                crop-keys.focus();
+                                            }
                                             if event.kind == PointerEventKind.move && !self.pressed {
                                                 root.crop-pointer = root.crop-hover(self.mouse-x / 1px / viewport.px-per-mm-x, self.mouse-y / 1px / viewport.px-per-mm-y, 7 / viewport.px-per-mm-x, 7 / viewport.px-per-mm-y);
                                             }
@@ -1824,9 +2104,48 @@ export component MainWindow inherits Window {
                                             }
                                         }
                                         moved => {
-                                            if self.pressed {
+                                            if self.pressed && !viewport.panning {
                                                 root.crop-move(self.mouse-x / 1px / viewport.px-per-mm-x, self.mouse-y / 1px / viewport.px-per-mm-y);
                                             }
+                                        }
+                                    }
+
+                                    // the group's own + in the middle of the crop box, when the box is big
+                                    // enough for it (ScanIt's own `add_rect`)
+                                    if root.show-crop && root.crop-add-card >= 0 && root.crop-w-mm * viewport.px-per-mm-x >= 64 && root.crop-h-mm * viewport.px-per-mm-y >= 64: Rectangle {
+                                        x: (root.crop-x-mm + root.crop-w-mm / 2) * viewport.px-per-mm-x * 1px - 20px;
+                                        y: (root.crop-y-mm + root.crop-h-mm / 2) * viewport.px-per-mm-y * 1px - 20px;
+                                        width: 40px;
+                                        height: 40px;
+                                        border-radius: 20px;
+                                        background: plus-touch.has-hover && root.cards-adding ? #ffffffff : #ffffffc8;
+                                        Image {
+                                            source: root.crop-add-icon;
+                                            width: 32px;
+                                            height: 32px;
+                                            opacity: root.cards-adding ? 1.0 : 0.35;
+                                        }
+
+                                        plus-touch := TouchArea {
+                                            enabled: root.cards-adding;
+                                            mouse-cursor: MouseCursor.pointer;
+                                            clicked => {
+                                                if root.cards[root.crop-add-card].full {
+                                                    root.card-add(root.crop-add-card);
+                                                } else {
+                                                    root.popup-x = self.absolute-position.x - root.absolute-position.x;
+                                                    root.popup-y = self.absolute-position.y + self.height - root.absolute-position.y;
+                                                    root.popup-card = root.crop-add-card;
+                                                    add-popup.show();
+                                                }
+                                            }
+                                        }
+
+                                        HoverTip {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            hovered: plus-touch.has-hover;
+                                            text: root.cards[root.crop-add-card].full ? "Add the crop box to this group (cut out of the full scan)" : "Scan the crop box again and add it to this group: choose the resolution";
                                         }
                                     }
                                 }
@@ -1839,6 +2158,13 @@ export component MainWindow inherits Window {
                                 width: parent.width - self.x;
                                 height: parent.height - self.y;
                                 mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                                scroll-event(event) => {
+                                    viewport.wheel(event.delta-y, self.mouse-x, self.mouse-y);
+                                    return accept;
+                                }
+                                double-clicked => {
+                                    viewport.fit();
+                                }
                                 pointer-event(event) => {
                                     if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                                         viewport.pan-from-x = viewport.view-x;
@@ -2022,6 +2348,15 @@ export component MainWindow inherits Window {
                                         dropped(dy) => {
                                             root.card-dropped(index, dy);
                                         }
+                                        // near the list's top or bottom edge it scrolls (ScanIt's own `_drag_to`)
+                                        drag-moved(y) => {
+                                            let vy = y - card-scroll.absolute-position.y;
+                                            if vy < 30px {
+                                                card-scroll.content-y = min(0px, card-scroll.content-y + 20px);
+                                            } else if vy > card-scroll.visible-height - 30px {
+                                                card-scroll.content-y = max(min(0px, card-scroll.visible-height - card-scroll.content-height), card-scroll.content-y - 20px);
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2056,12 +2391,86 @@ export component MainWindow inherits Window {
                     overflow: elide;
                 }
 
-                Text {
-                    text: root.zoom-text;
-                    width: 80px;
-                    color: Colors.text-disabled;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
+                // ScanIt's own zoom button: a click is 1:1 (and back), its arrow has more sizes
+                zoom-button := Rectangle {
+                    width: 96px;
+                    border-radius: 2px;
+                    border-width: 1px;
+                    background: zoom-touch.pressed && root.has-image ? Colors.pressed : zoom-touch.has-hover && root.has-image ? Colors.hover : transparent;
+                    border-color: (zoom-touch.has-hover || zoom-arrow.has-hover) && root.has-image ? Colors.hover-edge : transparent;
+                    Text {
+                        x: 4px;
+                        width: parent.width - 20px;
+                        text: root.zoom-text;
+                        color: root.has-image ? Colors.text : Colors.text-disabled;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+
+                    zoom-touch := TouchArea {
+                        x: 0;
+                        width: parent.width - 14px;
+                        enabled: root.has-image;
+                        clicked => {
+                            root.toggle-actual();
+                        }
+                    }
+
+                    Rectangle {
+                        x: parent.width - 14px;
+                        width: 14px;
+                        background: zoom-arrow.has-hover && root.has-image ? Colors.pressed : transparent;
+                        Path {
+                            x: (parent.width - 7px) / 2;
+                            y: (parent.height - 4px) / 2;
+                            width: 7px;
+                            height: 4px;
+                            viewbox-width: 7;
+                            viewbox-height: 4;
+                            commands: "M 0 0 L 7 0 L 3.5 4 Z";
+                            fill: root.has-image ? Colors.text : Colors.text-disabled;
+                        }
+
+                        zoom-arrow := TouchArea {
+                            enabled: root.has-image;
+                            clicked => {
+                                zoom-popup.show();
+                            }
+                        }
+                    }
+
+                    HoverTip {
+                        width: parent.width;
+                        height: parent.height;
+                        hovered: zoom-touch.has-hover || zoom-arrow.has-hover;
+                        text: "Zoom: 100 % shows each pixel of the picture on one screen pixel (1:1).\nClick: 1:1, click again: back to the zoom before. The arrow: more sizes.";
+                    }
+
+                    accessible-role: button;
+                    accessible-label: root.zoom-text;
+                }
+
+                zoom-popup := PopupWindow {
+                    x: zoom-button.x;
+                    y: -self.height;
+                    MenuLines {
+                        items: [
+                            { title: "Fit to Window", enabled: true },
+                            { title: "1:1 (100 %)", enabled: true },
+                            { title: "200 %", enabled: true },
+                            { title: "400 %", enabled: true },
+                            { title: "800 %", enabled: true },
+                        ];
+                        picked(which) => {
+                            zoom-popup.close();
+                            if which == 0 {
+                                root.fit-view();
+                            } else {
+                                root.zoom-before = 0;
+                                root.set-percent(which == 1 ? 100 : which == 2 ? 200 : which == 3 ? 400 : 800);
+                            }
+                        }
+                    }
                 }
 
                 Text {
@@ -2800,6 +3209,33 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    // a note whose owner stopped refreshing it is dropped (see `Tip.fresh`)
+    Timer {
+        interval: 400ms;
+        running: Tip.text != "";
+        triggered => {
+            if (!Tip.fresh) {
+                Tip.text = "";
+            }
+            Tip.fresh = false;
+        }
+    }
+
+    if Tip.text != "": Rectangle {
+        x: max(2px, min(Tip.x - root.absolute-position.x, root.width - self.width - 2px));
+        y: min(Tip.y - root.absolute-position.y, root.height - self.height - 2px);
+        width: tip-text.preferred-width + 12px;
+        height: tip-text.preferred-height + 8px;
+        background: #ffffe1;
+        border-color: #767676;
+        border-width: 1px;
+        tip-text := Text {
+            text: Tip.text;
+            color: Colors.text;
+            font-size: 12px;
         }
     }
 }

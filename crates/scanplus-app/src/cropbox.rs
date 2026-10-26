@@ -218,6 +218,76 @@ impl CropDrag {
     }
 }
 
+/// How the preview is shown (ScanIt's own `PreviewPane.to_display` / `to_bed`): the bed turned
+/// by quarter turns clockwise, then mirrored left to right, as the scans will come out. The crop
+/// box is kept in bed mm and edited in display mm.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shown {
+    /// The bed's width and height, in mm.
+    pub bed: (f64, f64),
+    /// Quarter turns clockwise, 0 to 3.
+    pub turns: usize,
+    /// Mirrored left to right after turning.
+    pub mirror: bool,
+}
+
+impl Shown {
+    /// The shown bed's width and height, in mm.
+    #[must_use]
+    pub fn size(self) -> (f64, f64) {
+        let (w, h) = self.bed;
+        if self.turns % 2 == 1 { (h, w) } else { (w, h) }
+    }
+
+    /// Where a point of the bed is shown.
+    #[must_use]
+    pub fn point_to_display(self, x: f64, y: f64) -> (f64, f64) {
+        let (bw, bh) = self.bed;
+        let (u, v) = match self.turns % 4 {
+            1 => (bh - y, x),
+            2 => (bw - x, bh - y),
+            3 => (y, bw - x),
+            _ => (x, y),
+        };
+        if self.mirror {
+            (self.size().0 - u, v)
+        } else {
+            (u, v)
+        }
+    }
+
+    /// Which point of the bed is shown at `(u, v)`.
+    #[must_use]
+    pub fn point_to_bed(self, u: f64, v: f64) -> (f64, f64) {
+        let (bw, bh) = self.bed;
+        let u = if self.mirror { self.size().0 - u } else { u };
+        match self.turns % 4 {
+            1 => (v, bh - u),
+            2 => (bw - u, bh - v),
+            3 => (bw - v, u),
+            _ => (u, v),
+        }
+    }
+
+    fn map(r: Rect, f: impl Fn(f64, f64) -> (f64, f64)) -> Rect {
+        let (x1, y1) = f(r.x, r.y);
+        let (x2, y2) = f(r.right(), r.bottom());
+        Rect::new(x1.min(x2), y1.min(y2), (x2 - x1).abs(), (y2 - y1).abs())
+    }
+
+    /// A box of the bed as it is shown.
+    #[must_use]
+    pub fn to_display(self, r: Rect) -> Rect {
+        Self::map(r, |x, y| self.point_to_display(x, y))
+    }
+
+    /// A shown box as a box of the bed.
+    #[must_use]
+    pub fn to_bed(self, r: Rect) -> Rect {
+        Self::map(r, |u, v| self.point_to_bed(u, v))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,5 +333,44 @@ mod tests {
         // beside the bed the press is pulled onto it
         let d = CropDrag::press(c, (-20.0, 400.0), GRAB, BED);
         assert_eq!(d.at((20.0, 280.0), BED), Rect::new(0.0, 280.0, 20.0, 17.0));
+    }
+
+    #[test]
+    fn shown_turned_and_mirrored_round_trips() {
+        let c = Rect::new(10.0, 20.0, 30.0, 40.0);
+        for turns in 0..4 {
+            for mirror in [false, true] {
+                let shown = Shown {
+                    bed: BED,
+                    turns,
+                    mirror,
+                };
+                let d = shown.to_display(c);
+                let back = shown.to_bed(d);
+                assert!(
+                    (back.x - c.x).abs() < 1e-9 && (back.y - c.y).abs() < 1e-9,
+                    "{turns} {mirror}"
+                );
+                assert!((back.w - c.w).abs() < 1e-9 && (back.h - c.h).abs() < 1e-9);
+                let (sw, sh) = shown.size();
+                assert!(d.right() <= sw + 1e-9 && d.bottom() <= sh + 1e-9);
+            }
+        }
+        // a quarter turn right: the bed's top left corner goes to the top right
+        let right = Shown {
+            bed: BED,
+            turns: 1,
+            mirror: false,
+        };
+        assert_eq!(right.size(), (297.0, 216.0));
+        assert_eq!(right.point_to_display(0.0, 0.0), (297.0, 0.0));
+        assert_eq!(right.to_display(c), Rect::new(237.0, 10.0, 40.0, 30.0));
+        // mirrored only: left and right swap
+        let flipped = Shown {
+            bed: BED,
+            turns: 0,
+            mirror: true,
+        };
+        assert_eq!(flipped.to_display(c), Rect::new(176.0, 20.0, 30.0, 40.0));
     }
 }
