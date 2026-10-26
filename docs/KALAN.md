@@ -10,6 +10,24 @@ pencerede denenmedi** (aşağıdaki 0. madde).
 
 ## 0. Toplu görsel + işlev testi (ÖNCE BU) — %10
 
+**2026-10-26 durumu:** Pencere deneme aracı (`winshot.ps1` türünden, PDF Touch+'takiyle aynı
+yöntem: `SetProcessDPIAware` + `PrintWindow` + `SetCursorPos`/`mouse_event`/`SendKeys`,
+scratchpad'e yazıldı, oturumla birlikte silindi — kalıcı değil) kuruldu ve pencere açılıp
+`F5` (Prescan) ile demo taraması **çalıştığı doğrulandı** (ekran görüntüsü: kart, crop kutusu,
+karınca yürüyüşü, + düğmesi doğru görünüyor). Ancak bu oturumda fare tıklamaları (toolbar
+düğmeleri, kutunun ortasındaki +) pencereye ulaşmadı; yalnızca klavye kısayolları (F5, Esc)
+güvenilir çalıştı. Kök neden muhtemelen test aracındaki koordinat karışıklığıydı: `PrintWindow`
+pencerenin tamamını (başlık çubuğu dahil) çiziyor ama betik `ClientToScreen` ile istemci
+koordinatı kullanıyordu — düzeltildi (artık ekran görüntüsündeki piksel ile tıklama koordinatı
+birebir aynı, `GetWindowRect` kökenli). Düzeltmeden sonra pencere birkaç kez simge durumuna
+küçüldü/bozuldu (otomasyonun `SetForegroundWindow`/Alt-tuş numarasıyla etkileşimi olabilir);
+tekrar denenmedi — **süre sınırı yüzünden** bu oturumda tıklama tabanlı adımlar
+(ipucu balonu, zoom, kırpma kutusu ok tuşları, döndürme/aynalama, kart sürükleme, Save sayfası)
+denenemedi. Sıradaki agent: betiği `docs/pdftouch-notlari.md` tarzı bir yardımcı olarak yeniden
+kurup (klasöre kalıcı yazmak istenirse kullanıcıya sor — kural gereği köke yeni dosya konmaz),
+önce birkaç tıklamayla "ekran görüntüsü ↔ gerçek tıklama" eşleşmesini doğrulasın, sonra aşağıdaki
+listeye geçsin.
+
 Commit `de4bb2e` ve B5 liste commit'iyle gelenler, `--demo` ile:
 - [ ] İpucu balonu: araç çubuğu düğmeleri (oklu düğmelerde ok kısmı da), kart düğmeleri, kart
       üstü (kart düğmesi üstündeyken kartın ipucuyla çakışıyor mu?), durum çubuğu zoom düğmesi.

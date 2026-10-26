@@ -3,8 +3,10 @@
 Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 
 **Sıradaki iş:** `docs/KALAN.md` (sıralı iş listesi; önce `de4bb2e` ve sonrasının toplu
-görsel/işlev testi). PDF Touch+'tan alınacaklar: `docs/pdftouch-notlari.md`. USB/WIA gerçek
-donanım gerektirir, B8 isteğe bağlı.
+görsel/işlev testi — bu oturumda yalnızca kısmen yapılabildi, bkz. `docs/KALAN.md > 0.` başındaki
+not: pencere açılışı ve F5/Prescan doğrulandı, fare tıklamalı adımlar süre sınırından kaldı).
+PDF Touch+'tan alınacaklar: `docs/pdftouch-notlari.md`. USB/WIA gerçek donanım gerektirir, B8
+isteğe bağlı.
 
 ## Aşamalar
 
