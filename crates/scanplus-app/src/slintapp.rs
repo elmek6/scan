@@ -2104,18 +2104,13 @@ fn update_save_page(window: &MainWindow, state: &SharedState) {
         (which, names)
     };
     let paths = form.paths(&names);
-    const SHOWN: usize = 6;
-    let mut lines: Vec<slint::SharedString> = paths
+    let lines: Vec<slint::SharedString> = paths
         .iter()
-        .take(SHOWN)
         .filter_map(|p| {
             p.file_name()
                 .map(|n| n.to_string_lossy().into_owned().into())
         })
         .collect();
-    if paths.len() > SHOWN {
-        lines.push(format!("... and {} more", paths.len() - SHOWN).into());
-    }
     window.set_save_which(which.into());
     window.set_save_files_label(savepage::files_label(paths.len()).into());
     window.set_save_files(ModelRc::new(VecModel::from(lines)));

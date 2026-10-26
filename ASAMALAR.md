@@ -2,9 +2,9 @@
 
 Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 
-**Sıradaki iş:** Açık kalemler yukarıdan aşağı: araç ipucu balonu, ScanIt'in `adjust\`/`print\`
-kayıt defteri ayarlarının devralınması, B3/B4/B5/B6 kısıtlamaları; USB/WIA gerçek donanım
-gerektirir, B8 isteğe bağlı.
+**Sıradaki iş:** `docs/KALAN.md` (sıralı iş listesi; önce `de4bb2e` ve sonrasının toplu
+görsel/işlev testi). PDF Touch+'tan alınacaklar: `docs/pdftouch-notlari.md`. USB/WIA gerçek
+donanım gerektirir, B8 isteğe bağlı.
 
 ## Aşamalar
 
@@ -24,6 +24,7 @@ gerektirir, B8 isteğe bağlı.
 | ✅ | B7 cila: klavye kısayolları (menülerde de yazılı), Esc ile katman kapatma, Color/Mode ayarlarının saklanması | `463a0ae` |
 | ✅ | B2+ kırpma kutusu tutamaçları/taşıma/gölge, Hold ile kaydırma, cetvel cm rakamları ve kaydırma hizası, zoom yüzdesi | `8b9d830` |
 | ✅ | B2+ pencere ekranın çalışma alanına sığar, konumu/boyutu `settings.txt`'de saklanır | `ff0f546` |
+| 🔄 | B2+/B3 ipucu balonu, serbest zoom/kaydırma, kutu ok tuşları + karınca + ortada +, dönmüş önizleme, Add Pictures dpi, kart sürüklemede kayma, B5 kaydırılan dosya listesi — **pencerede denenmedi** | `de4bb2e` |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 
@@ -36,13 +37,8 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 ## Açık kalemler
 
 - **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" doğru boyutta ama büyütülmüş
-  küçük kopyayı gösterir (dosya tam); fare tekerleğiyle yakınlaştırma, Ctrl/orta tuşla
-  kaydırma, çift tıkla sığdırma ve kırpma kutusunun ortasındaki + yok; kırpma kutusu ok
-  tuşlarıyla oynatılmıyor; kenarında "karınca yürüyüşü" kesik çizgi yok (düz siyah-beyaz).
-- **B3 kısıtlamaları:** önizleme gösterilirken Rotate/Flip yalnızca yeni taramaları çevirir,
-  önizlemenin kendisi dönmüş çizilmez (ScanIt çeviriyor; kırpma kutusunun dönmüş eşlemesi
-  yazılmadı); Add Pictures dosyanın kendi dpi'sini okumaz (300 sayılır); sürüklenen kart
-  listenin kenarında listeyi kaydırmaz;
+  küçük kopyayı gösterir (dosya tam). Ctrl basılıyken imleç açık el olmuyor.
+- **B3 kısıtlamaları:** Add Pictures BMP açamaz (`image` crate'inde bmp özelliği kapalı);
   Windows ileti kutusu özel düğme adı göstermediği için kapanış sorusu Yes/No/Cancel ile
   sorulur (metin ne yaptıklarını söyler).
 - **USB/WIA tarayıcı arka ucu yazılmadı.** `scanplus-canon`'un saf protokolü hazır
@@ -55,7 +51,7 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   uzunluğu cetvelin üstünde değil durum çubuğunda yazıyor; Shift ile yataylama yalnızca
   basılırken tutulan Shift'e bakıyor.
 - **B5 kısıtlamaları:** kart menüsünün Save...'ı ScanIt'teki gibi ayrı pencerede değil, ortadaki
-  Save sayfasında açılır; dosya adı listesi kaydırılmaz, 6 addan sonrası "... and N more" olur.
+  Save sayfasında açılır; dosya listesinin "The files written to the folder" ipucu yok.
 - **B6 kısıtlamaları:** Print penceresinde yazıcının durumu/türü satırları yok; ölçek listesine
   elle yüzde yazılamıyor (yalnızca listedekiler); önizlemede tarama sürüklenerek
   konumlanmıyor (X/Y kutuları çalışıyor); basma arayüz iş parçacığında, ilerleme
@@ -74,9 +70,6 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   okunuyor (`scanplus-app/src/store.rs`); `AdjustSetting`/`PrintSetting` ScanIt'in kayıt
   defterinde alt anahtarlarda (`adjust\`, `print\`) olduğu için henüz devralınmıyor,
   ilgili aşamada (B2/B6) eklenecek.
-- **Araç ipucu balonu yok.** Durum çubuğunda veya fareyle bekleyince çıkan ScanIt
-  tipi ipucu kutusu B1'de yazılmadı; tooltip metinleri `Action::hover_tip` içinde
-  hazır, yalnızca `accessible-label` olarak okunabiliyor (ekran okuyucu için yeterli).
 
 ## Maliyet
 

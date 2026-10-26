@@ -3,7 +3,7 @@
 // The three-column shell, the icons and the measurements are ScanIt's own (main_window.py),
 // taken over as-is rather than redrawn from scratch.
 
-import { ComboBox, CheckBox, Slider, SpinBox, Button, ScrollView, LineEdit, TabWidget } from "std-widgets.slint";
+import { ComboBox, CheckBox, Slider, SpinBox, Button, ScrollView, ListView, LineEdit, TabWidget } from "std-widgets.slint";
 
 /// The look, close to ScanIt's own Fusion/Windows palette.
 export global Colors {
@@ -1685,18 +1685,24 @@ export component MainWindow inherits Window {
                                             vertical-alignment: top;
                                         }
 
+                                        // all the names, six lines high, scrolled (ScanIt's own `files_list`)
                                         Rectangle {
                                             horizontal-stretch: 1;
-                                            height: files-box.preferred-height;
+                                            height: max(1, min(root.save-files.length, 6)) * 18px + 6px;
                                             background: Colors.panel;
                                             border-width: 1px;
                                             border-color: Colors.button-edge;
-                                            files-box := VerticalLayout {
-                                                padding: 4px;
-                                                spacing: 2px;
+                                            ListView {
+                                                x: 1px;
+                                                y: 1px;
+                                                width: parent.width - 2px;
+                                                height: parent.height - 2px;
                                                 for name in root.save-files: Text {
+                                                    x: 4px;
+                                                    height: 18px;
                                                     text: name;
                                                     color: Colors.text;
+                                                    vertical-alignment: center;
                                                     overflow: elide;
                                                 }
                                             }

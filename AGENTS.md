@@ -11,9 +11,11 @@ yazımı: **aynı özellikler, aynı görünüm**, tek exe, Python'suz, Qt'siz. 
 
 1. **Bu dosya** (kurallar, öncelik, katmanlar, değişmezler).
 2. **`ASAMALAR.md`** (kökte): hangi aşamadayız, ne bitti, ne kaldı, süreler, açık kalemler.
-3. `docs/PLAN.md`: mimari, kütüphaneler, aşamaların içeriği.
-4. `docs/avare.md`: paralel (yabancı) agent'lara verilen küçük işler ve onların kuralları.
-5. `tools/README.md`: Python ile karşılaştırma betikleri (güvenlik ağı).
+3. `docs/KALAN.md`: sıradaki işlerin listesi; `docs/pdftouch-notlari.md`: PDF Touch+'tan
+   alınacak hazır parçalar (karmaşık bir işe başlamadan önce bak).
+4. `docs/PLAN.md`: mimari, kütüphaneler, aşamaların içeriği.
+5. `docs/avare.md`: paralel (yabancı) agent'lara verilen küçük işler ve onların kuralları.
+6. `tools/README.md`: Python ile karşılaştırma betikleri (güvenlik ağı).
 
 ## Öncelik sırası (çatışmada üstteki kazanır)
 
