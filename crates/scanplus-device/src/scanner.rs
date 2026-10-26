@@ -34,8 +34,9 @@ pub fn never_cancelled() -> bool {
     false
 }
 
-/// An opened scanner.
-pub trait Scanner {
+/// An opened scanner. `Send` so the interface can hand it to the scanning thread
+/// (`AGENTS.md`: the scan runs off the UI thread).
+pub trait Scanner: Send {
     /// What this device can do.
     fn capabilities(&self) -> &Capabilities;
 

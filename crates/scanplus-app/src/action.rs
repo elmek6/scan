@@ -253,25 +253,27 @@ impl Action {
             | Self::Close => Availability::Stage(Stage::Groups),
             Self::Print => Availability::Stage(Stage::Print),
             Self::Settings => Availability::Stage(Stage::Save),
-            Self::Undo
-            | Self::Redo
-            | Self::Prescan
-            | Self::ScanCropBox
+            Self::Prescan
             | Self::Abort
             | Self::FindOriginals
             | Self::WholeBed
             | Self::FitToWindow
             | Self::ActualSize
-            | Self::ShowPreview
             | Self::ShowCoordinateRulers
             | Self::SelectTool
-            | Self::HoldTool
+            | Self::HoldTool => Availability::Ready,
+            // these act on a scan or a group, which do not exist until B3
+            Self::Undo
+            | Self::Redo
+            | Self::ScanCropBox
+            | Self::ShowPreview
             | Self::RotateRight
             | Self::RotateLeft
             | Self::FlipHorizontal
-            | Self::FlipVertical => Availability::Stage(Stage::Preview),
+            | Self::FlipVertical
+            | Self::SelectAllCards
+            | Self::SelectNoneCards => Availability::Stage(Stage::Groups),
             Self::MeasureTool | Self::StraightenTool => Availability::Stage(Stage::Rulers),
-            Self::SelectAllCards | Self::SelectNoneCards => Availability::Stage(Stage::Groups),
             // no dialog window exists yet to show it in (FormDialog comes with B5)
             Self::About => Availability::Stage(Stage::Save),
         }
@@ -324,16 +326,19 @@ mod tests {
     }
 
     #[test]
-    fn find_scanners_and_exit_are_the_ready_ones_in_the_bare_shell() {
+    fn find_scanners_exit_and_the_b2_commands_are_ready() {
         assert_eq!(Action::FindScanners.availability(), Availability::Ready);
         assert_eq!(Action::Exit.availability(), Availability::Ready);
-        assert!(matches!(
-            Action::Prescan.availability(),
-            Availability::Stage(_)
-        ));
+        assert_eq!(Action::Prescan.availability(), Availability::Ready);
+        assert_eq!(Action::Abort.availability(), Availability::Ready);
         assert!(matches!(
             Action::About.availability(),
             Availability::Stage(_)
+        ));
+        // these need a scan or a group to act on, which arrive with B3
+        assert!(matches!(
+            Action::ScanCropBox.availability(),
+            Availability::Stage(Stage::Groups)
         ));
     }
 }

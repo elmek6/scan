@@ -66,6 +66,15 @@ export struct MenuSlot {
 
 export enum ToolKind { button, separator }
 
+/// One line of the Prescan bar's resolution menu (`scan::DpiMenuLine`): a disabled bold header,
+/// or a pickable resolution.
+export struct DpiMenuLine {
+    title: string,
+    enabled: bool,
+    bold: bool,
+    checked: bool,
+}
+
 /// One place on the toolbar, the Prescan bar or the session panel's bottom row.
 export struct ToolItem {
     kind: ToolKind,
@@ -389,13 +398,30 @@ export component MainWindow inherits Window {
     in property <string> prescan-tip;
     in property <bool> prescan-enabled;
     in property <bool> prescan-menu-enabled;
+    in property <[DpiMenuLine]> prescan-menu-items;
     callback prescan-clicked();
-    callback prescan-menu-clicked();
+    callback prescan-dpi-picked(int);
 
     // -------------------------------------------------------------- middle
     in property <[ToolItem]> tools;
     callback tool-picked(int);
-    in property <string> view-placeholder: "Preview comes with stage B2.";
+    in property <string> view-placeholder: "Press Prescan to scan the whole bed, then draw the crop box.";
+    in property <image> view-image;
+    in property <bool> has-image;
+    in property <float> picture-w: 1;
+    in property <float> picture-h: 1;
+    in property <float> bed-w: 216;
+    in property <float> bed-h: 297;
+    in property <bool> zoom-actual;
+    in property <bool> crop-draggable;
+    in property <bool> show-rulers;
+    in property <[float]> ruler-ticks-x;
+    in property <[float]> ruler-ticks-y;
+    in property <float> crop-x-mm;
+    in property <float> crop-y-mm;
+    in property <float> crop-w-mm;
+    in property <float> crop-h-mm;
+    callback crop-dragged(float, float, float, float);
 
     // --------------------------------------------------------- session panel
     in property <string> group-label: "No prescan yet";
@@ -731,10 +757,43 @@ export component MainWindow inherits Window {
                                 background: Colors.separator;
                             }
 
-                            ToolButton {
+                            dpi-gear := ToolButton {
                                 item: { kind: ToolKind.button, label: "", tip: "Prescan (then scan the crop box) or scan the whole bed, and at which resolution", enabled: root.prescan-menu-enabled, on: false, icon: Icons.cog };
                                 clicked => {
-                                    root.prescan-menu-clicked();
+                                    dpi-popup.show();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            dpi-popup := PopupWindow {
+                x: dpi-gear.absolute-position.x - root.absolute-position.x;
+                y: dpi-gear.absolute-position.y - root.absolute-position.y - dpi-popup.height;
+                Rectangle {
+                    background: Colors.panel;
+                    border-color: Colors.button-edge;
+                    border-width: 1px;
+                    VerticalLayout {
+                        padding: 2px;
+                        for line[index] in root.prescan-menu-items: Rectangle {
+                            height: 22px;
+                            min-width: line-text.preferred-width + 20px;
+                            background: line-area.has-hover && line.enabled ? Colors.hover : transparent;
+                            line-text := Text {
+                                text: (line.checked ? "\u{2713} " : "   ") + line.title;
+                                color: line.enabled ? Colors.text : Colors.text-weak;
+                                font-weight: line.bold ? 700 : 400;
+                                x: 4px;
+                                vertical-alignment: center;
+                            }
+
+                            line-area := TouchArea {
+                                enabled: line.enabled;
+                                clicked => {
+                                    root.prescan-dpi-picked(index);
+                                    dpi-popup.close();
                                 }
                             }
                         }
@@ -765,7 +824,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         vertical-stretch: 1;
                         background: #a0a0a0;
-                        Rectangle {
+                        viewport := Rectangle {
                             x: 8px;
                             y: 8px;
                             width: parent.width - 16px;
@@ -773,7 +832,22 @@ export component MainWindow inherits Window {
                             background: Colors.panel;
                             border-width: 1px;
                             border-color: #707070;
-                            Text {
+                            clip: true;
+
+                            // all in float px (not `length`): the ruler band shares the same
+                            // numbers as the drag math below, no unit juggling between them
+                            property <float> ruler-band: 18;
+                            property <float> band-used: root.show-rulers ? ruler-band : 0;
+                            property <float> avail-w: max(viewport.width / 1px - band-used, 1);
+                            property <float> avail-h: max(viewport.height / 1px - band-used, 1);
+                            property <float> fit-scale: root.picture-w > 0 && root.picture-h > 0 ? min(avail-w / root.picture-w, avail-h / root.picture-h) : 1;
+                            property <float> scale: root.zoom-actual ? 1 : fit-scale;
+                            property <float> disp-w: root.picture-w * scale;
+                            property <float> disp-h: root.picture-h * scale;
+                            property <float> px-per-mm-x: root.bed-w > 0 ? disp-w / root.bed-w : 1;
+                            property <float> px-per-mm-y: root.bed-h > 0 ? disp-h / root.bed-h : 1;
+
+                            if !root.has-image: Text {
                                 text: root.view-placeholder;
                                 color: Colors.text-weak;
                                 horizontal-alignment: center;
@@ -781,6 +855,81 @@ export component MainWindow inherits Window {
                                 width: 100%;
                                 height: 100%;
                                 wrap: word-wrap;
+                            }
+
+                            if root.has-image: scroll := ScrollView {
+                                x: viewport.band-used * 1px;
+                                y: viewport.band-used * 1px;
+                                width: parent.width - self.x;
+                                height: parent.height - self.y;
+                                holder := Rectangle {
+                                    width: viewport.disp-w * 1px;
+                                    height: viewport.disp-h * 1px;
+                                    pic := Image {
+                                        source: root.view-image;
+                                        width: 100%;
+                                        height: 100%;
+                                        image-fit: ImageFit.fill;
+                                    }
+
+                                    crop-box := Rectangle {
+                                        x: root.crop-x-mm * viewport.px-per-mm-x * 1px;
+                                        y: root.crop-y-mm * viewport.px-per-mm-y * 1px;
+                                        width: max(root.crop-w-mm * viewport.px-per-mm-x, 1) * 1px;
+                                        height: max(root.crop-h-mm * viewport.px-per-mm-y, 1) * 1px;
+                                        background: transparent;
+                                        border-width: 2px;
+                                        border-color: #ff3b30;
+                                    }
+
+                                    drag := TouchArea {
+                                        enabled: root.crop-draggable;
+                                        moved => {
+                                            if self.pressed {
+                                                root.crop-dragged(
+                                                    min(self.pressed-x, self.mouse-x) / 1px / viewport.px-per-mm-x,
+                                                    min(self.pressed-y, self.mouse-y) / 1px / viewport.px-per-mm-y,
+                                                    abs(self.mouse-x - self.pressed-x) / 1px / viewport.px-per-mm-x,
+                                                    abs(self.mouse-y - self.pressed-y) / 1px / viewport.px-per-mm-y,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.has-image && root.show-rulers: Rectangle {
+                                // top ruler band
+                                x: viewport.ruler-band * 1px;
+                                y: 0px;
+                                width: parent.width - self.x;
+                                height: viewport.ruler-band * 1px;
+                                background: Colors.window;
+                                clip: true;
+                                for mm[i] in root.ruler-ticks-x: Rectangle {
+                                    x: mm * viewport.px-per-mm-x * 1px;
+                                    y: 0px;
+                                    width: 1px;
+                                    height: parent.height;
+                                    background: Colors.text-weak;
+                                }
+                            }
+
+                            if root.has-image && root.show-rulers: Rectangle {
+                                // left ruler band
+                                x: 0px;
+                                y: viewport.ruler-band * 1px;
+                                width: viewport.ruler-band * 1px;
+                                height: parent.height - self.y;
+                                background: Colors.window;
+                                clip: true;
+                                for mm[i] in root.ruler-ticks-y: Rectangle {
+                                    x: 0px;
+                                    y: mm * viewport.px-per-mm-y * 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Colors.text-weak;
+                                }
                             }
                         }
                     }

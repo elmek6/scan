@@ -70,6 +70,10 @@ Kurallar:
 - Kullanıcıyla **Türkçe** konuş. Arayüz dili **basit İngilizce**; commit mesajları Türkçe.
   Raporları sohbette ver, harici sayfa/doküman açma.
 - Bir mesajda hem soru hem iş listesi varsa ikisini de yap; işleri sormadan beklemeye alma.
+- **Asenkron/arka plan işe (derleme, test, taranan program, agent, vb.) azami süre koy** (örnek:
+  5 dakika); süre dolup cevap gelmediyse takılı kalmış olabileceğini düşün, durumu kontrol et
+  (iş listesi/log), gerekirse sonlandır. Sonsuz beklemede kalma.
+- **Açtığın pencereyi (uygulama penceresi, tarayıcı sekmesi, vb.) iş bitince kapat.**
 - **Proje klasörü dışına izinsiz erişme.** İzinli tek istisna: Python sürümünü **okumak**.
   Kardeş proje `..\PDF Touch+` yalnızca okunur (parça kopyalamak için).
 - **Kişisel veri:** tarayıcı camındaki belge kişiseldir. Gerçek tarama görüntüsü ekrana/çıktıya
