@@ -25,6 +25,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::action::{Action, Availability};
 use crate::clock;
+use crate::cropbox::{self, CropDrag};
 use crate::gesture::{Gestures, Outcome, PressMode};
 use crate::icons::icon_image;
 use crate::keep;
@@ -82,9 +83,9 @@ pub fn log_line(text: &str) {
     }
 }
 
-/// Which drag tool the view responds to: Select draws the crop box (or, on a scan, chooses and
-/// moves rulers); Hold is only a mode marker (`ASAMALAR.md` > Açık kalemler: dragging the
-/// picture is not written yet); Measure lays rulers; Straighten draws the line to turn by.
+/// Which drag tool the view responds to: Select draws, moves and resizes the crop box (or, on a
+/// scan, chooses and moves rulers); Hold drags the picture in the view; Measure lays rulers;
+/// Straighten draws the line to turn by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     Select,
@@ -159,6 +160,8 @@ struct AppState {
     capabilities: Option<Capabilities>,
     device_info: Option<DeviceInfo>,
     crop: Rect,
+    /// The crop box being dragged on the preview.
+    crop_drag: Option<CropDrag>,
     mode: PrescanMode,
     /// The resolution a prescan's crop box is scanned again at (ScanIt's own `scan_dpi`).
     scan_dpi: u32,
@@ -545,14 +548,8 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
             window.set_crop_size_index(0);
             set_crop_fields(window, state);
         }
-        Action::FitToWindow => {
-            window.set_zoom_actual(false);
-            update_zoom_text(window);
-        }
-        Action::ActualSize => {
-            window.set_zoom_actual(true);
-            update_zoom_text(window);
-        }
+        Action::FitToWindow => window.set_zoom_actual(false),
+        Action::ActualSize => window.set_zoom_actual(true),
         Action::ShowCoordinateRulers => {
             window.set_show_rulers(!window.get_show_rulers());
         }
@@ -627,6 +624,7 @@ fn set_tool(window: &MainWindow, state: &SharedState, tool: Tool) {
     };
     let draggable = tool == Tool::Select && window.get_has_image() && window.get_show_crop();
     window.set_crop_draggable(draggable);
+    window.set_view_hold(tool == Tool::Hold);
     if no_scan {
         match tool {
             Tool::Measure => say(
@@ -750,8 +748,13 @@ fn set_bed(window: &MainWindow, w: f64, h: f64) {
     window.set_ruler_ticks_y(ModelRc::new(VecModel::from(scan::ruler_ticks(h))));
 }
 
-fn set_crop_fields(window: &MainWindow, state: &SharedState) {
-    let crop = lock(state).crop;
+/// A point (or a size) the window gave in mm.
+fn mm_point(x: f32, y: f32) -> (f64, f64) {
+    (f64::from(x), f64::from(y))
+}
+
+/// Draws `crop` as the crop box and writes it in the Crop section's boxes.
+fn show_crop_box(window: &MainWindow, crop: Rect) {
     window.set_crop_x(format!("{:.1}", crop.x).into());
     window.set_crop_y(format!("{:.1}", crop.y).into());
     window.set_crop_w(format!("{:.1}", crop.w).into());
@@ -760,6 +763,11 @@ fn set_crop_fields(window: &MainWindow, state: &SharedState) {
     window.set_crop_y_mm(crop.y as f32);
     window.set_crop_w_mm(crop.w as f32);
     window.set_crop_h_mm(crop.h as f32);
+}
+
+fn set_crop_fields(window: &MainWindow, state: &SharedState) {
+    let crop = lock(state).crop;
+    show_crop_box(window, crop);
     update_crop_info(window, state);
 }
 
@@ -841,16 +849,6 @@ fn update_dpi_menu(window: &MainWindow, state: &SharedState) {
         })
         .collect();
     window.set_prescan_menu_items(ModelRc::new(VecModel::from(items)));
-}
-
-fn update_zoom_text(window: &MainWindow) {
-    window.set_zoom_text(if !window.get_has_image() {
-        "\u{2014}".into()
-    } else if window.get_zoom_actual() {
-        "Zoom 100 %".into()
-    } else {
-        "Zoom: Fit".into()
-    });
 }
 
 fn selected_color_mode(window: &MainWindow) -> ColorMode {
@@ -977,6 +975,7 @@ fn show_view(window: &MainWindow, state: &SharedState) {
             );
             let filter = (scan.settings.adjust.descreen, scan.settings.adjust.sharpen);
             show_picture(window, &picture);
+            window.set_picture_full_w(fw as f32);
             st.view_base = Some(Arc::new(picture));
             set_bed(window, w_mm, h_mm);
             window.set_show_crop(false);
@@ -997,6 +996,7 @@ fn show_view(window: &MainWindow, state: &SharedState) {
             );
             window.set_view_label(batch.tip().into());
             show_picture(window, &picture);
+            window.set_picture_full_w(batch.image.width as f32);
             set_bed(window, bed.0, bed.1);
             window.set_show_crop(true);
         }
@@ -1013,7 +1013,6 @@ fn show_view(window: &MainWindow, state: &SharedState) {
     st.view = Some(sig);
     drop(st);
     draw_overlay(window, state);
-    update_zoom_text(window);
 }
 
 // ------------------------------------------------------------------ rulers and straightening
@@ -2882,13 +2881,13 @@ fn start_job(window: &MainWindow, state: &SharedState, kind: JobKind) {
             window.set_show_crop(true);
             window.set_picture_w(w as f32);
             window.set_picture_h(h as f32);
+            window.set_picture_full_w(p.partial.width as f32);
             let bed = {
                 let mut st = lock(&progress_state);
                 st.view = None;
                 st.bed()
             };
             set_bed(&window, bed.w, bed.h);
-            update_zoom_text(&window);
         });
     };
 
@@ -3280,6 +3279,7 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         capabilities: None,
         device_info: None,
         crop: Rect::new(0.0, 0.0, FALLBACK_BED.0, FALLBACK_BED.1),
+        crop_drag: None,
         mode,
         scan_dpi,
         job: None,
@@ -3512,26 +3512,56 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         w.set_crop_size_index(1);
         set_crop_fields(&w, s);
     });
+    // the crop box on the preview (ScanIt's own `PreviewPane` mouse handlers)
     {
-        let weak = window.as_weak();
         let state = Arc::clone(&state);
-        window.on_crop_dragged(move |x_mm, y_mm, w_mm, h_mm| {
-            let Some(window) = weak.upgrade() else {
-                return;
+        window.on_crop_hover(move |x, y, gx, gy| {
+            let (crop, bed) = {
+                let st = lock(&state);
+                (st.crop, st.bed())
             };
-            let bed = lock(&state).bed();
-            let rect = Rect::new(
-                f64::from(x_mm),
-                f64::from(y_mm),
-                f64::from(w_mm),
-                f64::from(h_mm),
-            )
-            .clamped(bed.w, bed.h);
-            lock(&state).crop = rect;
-            window.set_crop_size_index(1);
-            set_crop_fields(&window, &state);
+            cropbox::grip_at(crop, mm_point(x, y), mm_point(gx, gy), (bed.w, bed.h))
+                .pointer()
+                .index()
         });
     }
+    on!(window, state, on_crop_press, |_w, s, x, y, gx, gy| {
+        let mut st = lock(s);
+        let bed = st.bed();
+        st.crop_drag = Some(CropDrag::press(
+            st.crop,
+            mm_point(x, y),
+            mm_point(gx, gy),
+            (bed.w, bed.h),
+        ));
+    });
+    on!(window, state, on_crop_move, |w, s, x, y| {
+        let shown = {
+            let st = lock(s);
+            let bed = st.bed();
+            st.crop_drag.map(|d| d.at(mm_point(x, y), (bed.w, bed.h)))
+        };
+        if let Some(rect) = shown {
+            show_crop_box(&w, rect);
+        }
+    });
+    on!(window, state, on_crop_release, |w, s, x, y| {
+        let kept = {
+            let mut st = lock(s);
+            let bed = st.bed();
+            st.crop_drag
+                .take()
+                .map(|d| d.release(mm_point(x, y), (bed.w, bed.h)))
+        };
+        if let Some(rect) = kept {
+            let changed = lock(s).crop != rect;
+            lock(s).crop = rect;
+            if changed {
+                w.set_crop_size_index(1);
+            }
+            set_crop_fields(&w, s);
+        }
+    });
     on!(window, state, on_whole_bed, |w, s| dispatch(
         &w,
         Action::WholeBed,
@@ -3867,7 +3897,6 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
     window.set_has_image(false);
     window.set_zoom_actual(false);
     window.set_show_rulers(false);
-    update_zoom_text(&window);
     update_bed(&window, &state);
     refresh_session(&window, &state);
 

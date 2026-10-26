@@ -1,11 +1,12 @@
 //! The interface of Scan+. Only this crate knows Slint; everything below it is tested
 //! without a window. Inside it too, `action`, `menu`, `toolbar`, `sections`, `scan`,
-//! `session`, `saving` and `store` hold the data behind the window and are tested on their
-//! own; `scanjob` runs a scan off the UI thread. `slintapp` (with `icons` and `render`) is the
+//! `cropbox`, `gesture`, `session`, `saving` and `store` hold the data behind the window and
+//! are tested on their own; `scanjob` runs a scan off the UI thread. `slintapp` (with `icons` and `render`) is the
 //! only place that touches the Slint types generated from `ui/main.slint`.
 
 pub mod action;
 mod clock;
+pub mod cropbox;
 pub mod gesture;
 mod icons;
 pub mod keep;

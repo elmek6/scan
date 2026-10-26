@@ -18,6 +18,7 @@ Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
 | ✅ | B5 Save sayfası (sekmeler, klasör, dosya adları, Save As), kart menüsünden tek kart kaydetme, Settings, About | `e19903b` |
 | ✅ | B6 yazdırma (Print penceresi, sayfa önizlemesi, sürücü özellikleri, GDI ile basma; Microsoft Print to PDF ile denendi) | `1241827` |
 | ✅ | B7 cila: klavye kısayolları (menülerde de yazılı), Esc ile katman kapatma, Color/Mode ayarlarının saklanması | `463a0ae` |
+| ✅ | B2+ kırpma kutusu tutamaçları/taşıma/gölge, Hold ile kaydırma, cetvel cm rakamları ve kaydırma hizası, zoom yüzdesi | |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 
@@ -29,10 +30,10 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 
 ## Açık kalemler
 
-- **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" görünümü yaklaşık (dosya tam);
-  zoom metni yüzde göstermiyor ("Fit"/"100 %"); koordinat cetveli yalnızca tik, kaydırmayla
-  hizası kayabilir; Hold aracı sürükleyerek kaydırmıyor; kırpma kutusu yalnızca yeniden
-  çizilir (tutamaç/taşıma yok).
+- **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" doğru boyutta ama büyütülmüş
+  küçük kopyayı gösterir (dosya tam); fare tekerleğiyle yakınlaştırma, Ctrl/orta tuşla
+  kaydırma, çift tıkla sığdırma ve kırpma kutusunun ortasındaki + yok; kırpma kutusu ok
+  tuşlarıyla oynatılmıyor; kenarında "karınca yürüyüşü" kesik çizgi yok (düz siyah-beyaz).
 - **Yerleşim:** pencere ilk açılışta küçük (ölçekli) ekranlardan büyük.
 - **B3 kısıtlamaları:** önizleme gösterilirken Rotate/Flip yalnızca yeni taramaları çevirir,
   önizlemenin kendisi dönmüş çizilmez (ScanIt çeviriyor; kırpma kutusunun dönmüş eşlemesi

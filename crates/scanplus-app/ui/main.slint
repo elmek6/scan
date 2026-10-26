@@ -894,20 +894,29 @@ export component MainWindow inherits Window {
     in property <bool> has-image;
     in property <float> picture-w: 1;
     in property <float> picture-h: 1;
+    // the width of the picture itself (the view shows a thumbnail of at most 4000 px)
+    in property <float> picture-full-w: 1;
     in property <float> bed-w: 216;
     in property <float> bed-h: 297;
     in property <bool> zoom-actual;
     in property <bool> crop-draggable;
+    // the Hold tool: a drag moves the picture in the view
+    in property <bool> view-hold;
     in property <bool> show-crop: true;
     in property <string> view-label;
     in property <bool> show-rulers;
-    in property <[float]> ruler-ticks-x;
-    in property <[float]> ruler-ticks-y;
+    in property <[int]> ruler-ticks-x;
+    in property <[int]> ruler-ticks-y;
     in property <float> crop-x-mm;
     in property <float> crop-y-mm;
     in property <float> crop-w-mm;
     in property <float> crop-h-mm;
-    callback crop-dragged(float, float, float, float);
+    // the crop box under the mouse (mm, how near an edge counts in mm): which pointer to show
+    callback crop-hover(float, float, float, float) -> int;
+    callback crop-press(float, float, float, float);
+    callback crop-move(float, float);
+    callback crop-release(float, float);
+    property <int> crop-pointer;
 
     // --------------------------------------------------------- session panel
     in property <[string]> group-items: ["No prescan yet"];
@@ -938,7 +947,15 @@ export component MainWindow inherits Window {
     callback bottom-tool-picked(int);
 
     // ---------------------------------------------------------- status bar
-    in property <string> zoom-text: "—";
+    // written when the zoom changes, not bound to it: the zoom waits on the layout, which
+    // would then wait on this text
+    property <string> zoom-text: "Zoom -";
+    pure function zoom-words() -> string {
+        root.has-image ? "Zoom \{Math.round(viewport.percent)} %" : "Zoom -"
+    }
+    changed has-image => {
+        root.zoom-text = root.zoom-words();
+    }
     in property <string> size-text;
     in property <string> status-text;
     in property <bool> progress-visible;
@@ -1626,11 +1643,33 @@ export component MainWindow inherits Window {
                             property <float> avail-w: max(viewport.width / 1px - band-used, 1);
                             property <float> avail-h: max(viewport.height / 1px - band-used, 1);
                             property <float> fit-scale: root.picture-w > 0 && root.picture-h > 0 ? min(avail-w / root.picture-w, avail-h / root.picture-h) : 1;
-                            property <float> scale: root.zoom-actual ? 1 : fit-scale;
+                            // "Actual Size": one pixel of the picture itself (not of its thumbnail) on one screen pixel
+                            property <float> actual-scale: root.picture-w > 0 ? max(root.picture-full-w, 1) / root.picture-w : 1;
+                            property <float> scale: root.zoom-actual ? actual-scale : fit-scale;
                             property <float> disp-w: root.picture-w * scale;
                             property <float> disp-h: root.picture-h * scale;
                             property <float> px-per-mm-x: root.bed-w > 0 ? disp-w / root.bed-w : 1;
                             property <float> px-per-mm-y: root.bed-h > 0 ? disp-h / root.bed-h : 1;
+                            property <float> percent: disp-w / max(root.picture-full-w, 1) * 100;
+                            changed percent => {
+                                root.zoom-text = root.zoom-words();
+                            }
+                            // where the scrolled picture is, shared with the ruler bands and the Hold tool
+                            property <length> view-x;
+                            // a picture smaller than the view sits in its middle (the ruler counts from its corner)
+                            property <length> pic-x: max(0, avail-w - disp-w) / 2 * 1px;
+                            property <length> pic-y: max(0, avail-h - disp-h) / 2 * 1px;
+                            property <length> view-y;
+                            property <length> pan-from-x;
+                            property <length> pan-from-y;
+                            // the ruler's marks (ScanIt's own `paint_ruler`): a tick every 1-100 mm, at least 5 px
+                            // apart, and a cm number every 10-500 mm, at least 45 px apart
+                            property <float> px-per-mm: px-per-mm-x;
+                            property <int> tick: px-per-mm >= 5 ? 1 : px-per-mm * 2 >= 5 ? 2 : px-per-mm * 5 >= 5 ? 5 : px-per-mm * 10 >= 5 ? 10 : px-per-mm * 20 >= 5 ? 20 : px-per-mm * 50 >= 5 ? 50 : 100;
+                            property <int> label: px-per-mm * 10 >= 45 && Math.mod(10, tick) == 0 ? 10 : px-per-mm * 20 >= 45 && Math.mod(20, tick) == 0 ? 20 : px-per-mm * 50 >= 45 && Math.mod(50, tick) == 0 ? 50 : px-per-mm * 100 >= 45 ? 100 : px-per-mm * 200 >= 45 ? 200 : 500;
+                            pure function mark-size(mm: int) -> float {
+                                Math.mod(mm, label) == 0 ? 0.6 : Math.mod(mm, tick * 5) == 0 ? 0.35 : 0.2
+                            }
 
                             if !root.has-image: Text {
                                 text: root.view-placeholder;
@@ -1647,7 +1686,11 @@ export component MainWindow inherits Window {
                                 y: viewport.band-used * 1px;
                                 width: parent.width - self.x;
                                 height: parent.height - self.y;
+                                content-x <=> viewport.view-x;
+                                content-y <=> viewport.view-y;
                                 holder := Rectangle {
+                                    x: viewport.pic-x;
+                                    y: viewport.pic-y;
                                     width: viewport.disp-w * 1px;
                                     height: viewport.disp-h * 1px;
                                     pic := Image {
@@ -1657,15 +1700,76 @@ export component MainWindow inherits Window {
                                         image-fit: ImageFit.fill;
                                     }
 
-                                    crop-box := Rectangle {
-                                        visible: root.show-crop;
-                                        x: root.crop-x-mm * viewport.px-per-mm-x * 1px;
-                                        y: root.crop-y-mm * viewport.px-per-mm-y * 1px;
-                                        width: max(root.crop-w-mm * viewport.px-per-mm-x, 1) * 1px;
-                                        height: max(root.crop-h-mm * viewport.px-per-mm-y, 1) * 1px;
-                                        background: transparent;
-                                        border-width: 2px;
-                                        border-color: #ff3b30;
+                                    // the crop box (ScanIt's own `PreviewPane.paint_over`): the bed around it
+                                    // shaded, a white and black edge, square handles on its corners and edges
+                                    if root.show-crop: Rectangle {
+                                        property <length> bx: root.crop-x-mm * viewport.px-per-mm-x * 1px;
+                                        property <length> by: root.crop-y-mm * viewport.px-per-mm-y * 1px;
+                                        property <length> bw: max(root.crop-w-mm * viewport.px-per-mm-x, 1) * 1px;
+                                        property <length> bh: max(root.crop-h-mm * viewport.px-per-mm-y, 1) * 1px;
+                                        property <color> shade: #0000005a;
+                                        Rectangle {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: max(parent.by, 0);
+                                            background: parent.shade;
+                                        }
+
+                                        Rectangle {
+                                            x: 0;
+                                            y: parent.by + parent.bh;
+                                            width: parent.width;
+                                            height: max(parent.height - self.y, 0);
+                                            background: parent.shade;
+                                        }
+
+                                        Rectangle {
+                                            x: 0;
+                                            y: parent.by;
+                                            width: max(parent.bx, 0);
+                                            height: parent.bh;
+                                            background: parent.shade;
+                                        }
+
+                                        Rectangle {
+                                            x: parent.bx + parent.bw;
+                                            y: parent.by;
+                                            width: max(parent.width - self.x, 0);
+                                            height: parent.bh;
+                                            background: parent.shade;
+                                        }
+
+                                        Rectangle {
+                                            x: parent.bx;
+                                            y: parent.by;
+                                            width: parent.bw;
+                                            height: parent.bh;
+                                            border-width: 1px;
+                                            border-color: white;
+                                            Rectangle {
+                                                x: 1px;
+                                                y: 1px;
+                                                width: max(parent.width - 2px, 0);
+                                                height: max(parent.height - 2px, 0);
+                                                border-width: 1px;
+                                                border-color: black;
+                                            }
+                                        }
+
+                                        for knob in [
+                                            { x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 1, y: 0 },
+                                            { x: 0, y: 0.5 }, { x: 1, y: 0.5 },
+                                            { x: 0, y: 1 }, { x: 0.5, y: 1 }, { x: 1, y: 1 },
+                                        ]: Rectangle {
+                                            x: parent.bx + parent.bw * knob.x - 4px;
+                                            y: parent.by + parent.bh * knob.y - 4px;
+                                            width: 8px;
+                                            height: 8px;
+                                            background: white;
+                                            border-width: 1px;
+                                            border-color: black;
+                                        }
                                     }
 
                                     scan-keys := FocusScope {
@@ -1700,18 +1804,48 @@ export component MainWindow inherits Window {
                                         }
                                     }
 
+                                    // edges and corners resize the crop box, its inside moves it, elsewhere
+                                    // a drag draws a new one; 7 px around an edge counts as on it
                                     drag := TouchArea {
                                         enabled: root.crop-draggable;
-                                        moved => {
-                                            if self.pressed {
-                                                root.crop-dragged(
-                                                    min(self.pressed-x, self.mouse-x) / 1px / viewport.px-per-mm-x,
-                                                    min(self.pressed-y, self.mouse-y) / 1px / viewport.px-per-mm-y,
-                                                    abs(self.mouse-x - self.pressed-x) / 1px / viewport.px-per-mm-x,
-                                                    abs(self.mouse-y - self.pressed-y) / 1px / viewport.px-per-mm-y,
-                                                );
+                                        mouse-cursor: root.crop-pointer == 1 ? MouseCursor.move : root.crop-pointer == 2 ? MouseCursor.ew-resize : root.crop-pointer == 3 ? MouseCursor.ns-resize : root.crop-pointer == 4 ? MouseCursor.nwse-resize : root.crop-pointer == 5 ? MouseCursor.nesw-resize : MouseCursor.crosshair;
+                                        pointer-event(event) => {
+                                            if event.kind == PointerEventKind.move && !self.pressed {
+                                                root.crop-pointer = root.crop-hover(self.mouse-x / 1px / viewport.px-per-mm-x, self.mouse-y / 1px / viewport.px-per-mm-y, 7 / viewport.px-per-mm-x, 7 / viewport.px-per-mm-y);
+                                            }
+                                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                                root.crop-press(self.mouse-x / 1px / viewport.px-per-mm-x, self.mouse-y / 1px / viewport.px-per-mm-y, 7 / viewport.px-per-mm-x, 7 / viewport.px-per-mm-y);
+                                            }
+                                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                                                root.crop-release(self.mouse-x / 1px / viewport.px-per-mm-x, self.mouse-y / 1px / viewport.px-per-mm-y);
                                             }
                                         }
+                                        moved => {
+                                            if self.pressed {
+                                                root.crop-move(self.mouse-x / 1px / viewport.px-per-mm-x, self.mouse-y / 1px / viewport.px-per-mm-y);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // the Hold tool: the picture follows the mouse (ScanIt's own `pan_to`)
+                            if root.has-image && root.view-hold: TouchArea {
+                                x: viewport.band-used * 1px;
+                                y: viewport.band-used * 1px;
+                                width: parent.width - self.x;
+                                height: parent.height - self.y;
+                                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                                pointer-event(event) => {
+                                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                        viewport.pan-from-x = viewport.view-x;
+                                        viewport.pan-from-y = viewport.view-y;
+                                    }
+                                }
+                                moved => {
+                                    if self.pressed {
+                                        viewport.view-x = max(min((viewport.avail-w - viewport.disp-w) * 1px, 0px), min(0px, viewport.pan-from-x + self.mouse-x - self.pressed-x));
+                                        viewport.view-y = max(min((viewport.avail-h - viewport.disp-h) * 1px, 0px), min(0px, viewport.pan-from-y + self.mouse-y - self.pressed-y));
                                     }
                                 }
                             }
@@ -1724,12 +1858,26 @@ export component MainWindow inherits Window {
                                 height: viewport.ruler-band * 1px;
                                 background: Colors.window;
                                 clip: true;
-                                for mm[i] in root.ruler-ticks-x: Rectangle {
-                                    x: mm * viewport.px-per-mm-x * 1px;
-                                    y: 0px;
-                                    width: 1px;
-                                    height: parent.height;
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    height: 1px;
                                     background: Colors.text-weak;
+                                }
+
+                                for mm[i] in root.ruler-ticks-x: Rectangle {
+                                    visible: Math.mod(mm, viewport.tick) == 0;
+                                    x: mm * viewport.px-per-mm-x * 1px + viewport.view-x + viewport.pic-x;
+                                    width: 1px;
+                                    height: parent.height * viewport.mark-size(mm);
+                                    y: parent.height - self.height;
+                                    background: Colors.text-weak;
+                                    if Math.mod(mm, viewport.label) == 0: Text {
+                                        x: 2px;
+                                        y: -parent.y;
+                                        text: Math.floor(mm / 10);
+                                        font-size: 9px;
+                                        color: Colors.text;
+                                    }
                                 }
                             }
 
@@ -1741,12 +1889,42 @@ export component MainWindow inherits Window {
                                 height: parent.height - self.y;
                                 background: Colors.window;
                                 clip: true;
-                                for mm[i] in root.ruler-ticks-y: Rectangle {
-                                    x: 0px;
-                                    y: mm * viewport.px-per-mm-y * 1px;
-                                    width: parent.width;
-                                    height: 1px;
+                                Rectangle {
+                                    x: parent.width - 1px;
+                                    width: 1px;
                                     background: Colors.text-weak;
+                                }
+
+                                for mm[i] in root.ruler-ticks-y: Rectangle {
+                                    visible: Math.mod(mm, viewport.tick) == 0;
+                                    y: mm * viewport.px-per-mm-y * 1px + viewport.view-y + viewport.pic-y;
+                                    height: 1px;
+                                    width: parent.width * viewport.mark-size(mm);
+                                    x: parent.width - self.width;
+                                    background: Colors.text-weak;
+                                    if Math.mod(mm, viewport.label) == 0: Text {
+                                        x: 2px - parent.x;
+                                        y: -11px;
+                                        text: Math.floor(mm / 10);
+                                        font-size: 9px;
+                                        color: Colors.text;
+                                    }
+                                }
+                            }
+
+                            if root.has-image && root.show-rulers: Rectangle {
+                                // the corner says what the numbers count
+                                x: 0px;
+                                y: 0px;
+                                width: viewport.ruler-band * 1px;
+                                height: viewport.ruler-band * 1px;
+                                background: Colors.window;
+                                Text {
+                                    text: "cm";
+                                    font-size: 9px;
+                                    color: Colors.text;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
                                 }
                             }
                         }
@@ -1877,7 +2055,7 @@ export component MainWindow inherits Window {
 
                 Text {
                     text: root.zoom-text;
-                    min-width: 48px;
+                    width: 80px;
                     color: Colors.text-disabled;
                     horizontal-alignment: right;
                     vertical-alignment: center;

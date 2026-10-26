@@ -137,13 +137,12 @@ pub fn centered(size_mm: (f64, f64), bed_w: f64, bed_h: f64) -> Rect {
     .clamped(bed_w, bed_h)
 }
 
-/// Marks on a bed edge of `bed_mm`, every 10 mm, for the coordinate ruler band; capped so a
-/// huge bed cannot make an unbounded list.
+/// Every whole mm along a bed edge of `bed_mm`, for the coordinate ruler band (the window shows
+/// those its scale leaves room for); capped so a huge bed cannot make an unbounded list.
 #[must_use]
-pub fn ruler_ticks(bed_mm: f64) -> Vec<f32> {
-    let step = 10.0;
-    let count = (bed_mm / step).floor().clamp(0.0, 2000.0) as u32;
-    (0..=count).map(|i| (f64::from(i) * step) as f32).collect()
+pub fn ruler_ticks(bed_mm: f64) -> Vec<i32> {
+    let count = bed_mm.floor().clamp(0.0, 2000.0) as i32;
+    (0..=count).collect()
 }
 
 #[cfg(test)]
@@ -207,10 +206,11 @@ mod tests {
     }
 
     #[test]
-    fn ruler_ticks_cover_the_bed_every_10mm_and_stay_bounded() {
-        let ticks = ruler_ticks(297.0);
-        assert_eq!(ticks[0], 0.0);
-        assert_eq!(*ticks.last().unwrap(), 290.0);
+    fn ruler_ticks_cover_the_bed_every_mm_and_stay_bounded() {
+        let ticks = ruler_ticks(297.5);
+        assert_eq!(ticks[0], 0);
+        assert_eq!(*ticks.last().unwrap(), 297);
         assert!(ruler_ticks(1_000_000.0).len() <= 2001);
+        assert!(ruler_ticks(f64::NAN).len() <= 1);
     }
 }
