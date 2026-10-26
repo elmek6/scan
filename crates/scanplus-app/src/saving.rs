@@ -123,10 +123,11 @@ pub struct Output {
     pub dpi: f64,
 }
 
-/// A scan finished with its own corrections, as it is saved.
+/// A scan finished with its own corrections and its rulers, as it is saved.
 #[must_use]
 pub fn finished(scan: &RawScan) -> Picture {
-    scanplus_raster::apply(&scan.image, &scan.adjust())
+    let picture = scanplus_raster::apply(&scan.image, &scan.adjust());
+    scanplus_raster::burn_rulers(&picture, &scan.rulers, scan.dpi)
 }
 
 /// A group's whole bed with the corrections of the preview, as it is shown.

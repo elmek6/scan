@@ -6,6 +6,7 @@
 
 pub mod action;
 mod clock;
+pub mod gesture;
 mod icons;
 pub mod menu;
 mod render;

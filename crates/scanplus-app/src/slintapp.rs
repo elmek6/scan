@@ -14,15 +14,18 @@ use scanplus_core::model::{
 };
 use scanplus_core::output::{FileType, TiffCompression, free_path};
 use scanplus_core::process::{Adjustments, CLOCKWISE, ColorBalance, Rotation, Sharpen, oriented};
-use scanplus_core::rulers::Turn;
+use scanplus_core::process::{normal_angle, turn_to};
+use scanplus_core::rulers::{Ruler, RulerKind, Turn};
 use scanplus_core::session::{ScanSettings, estimated_size, stamp_name};
 use scanplus_device::{Backend, DemoBackend, ScanError, ScanProgress, Scanner};
+use scanplus_raster::Mark;
 use scanplus_raster::Picture;
 use scanplus_settings::Setting;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::action::{Action, Availability};
 use crate::clock;
+use crate::gesture::{Gestures, Outcome, PressMode};
 use crate::icons::icon_image;
 use crate::menu::{self, CardCommand};
 use crate::render;
@@ -31,7 +34,7 @@ use crate::scan::{self, DpiMenuLine, PrescanMode};
 use crate::scanjob::ScanJob;
 use crate::sections::{CropSize, Part};
 use crate::session::{
-    BatchKey, CardKey, FilterChange, Oriented, PreviewInfo, Row, ScanKey, Session,
+    BatchKey, CardKey, Change, FilterChange, Oriented, PreviewInfo, Row, ScanKey, Session,
 };
 use crate::store::Store;
 use crate::sysclip;
@@ -71,12 +74,52 @@ pub fn log_line(text: &str) {
     }
 }
 
-/// Which drag tool the view responds to: Select draws the crop box; Hold is only a mode
-/// marker (`ASAMALAR.md` > Açık kalemler: dragging the picture is not written yet).
+/// Which drag tool the view responds to: Select draws the crop box (or, on a scan, chooses and
+/// moves rulers); Hold is only a mode marker (`ASAMALAR.md` > Açık kalemler: dragging the
+/// picture is not written yet); Measure lays rulers; Straighten draws the line to turn by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     Select,
     Hold,
+    Measure,
+    Straighten,
+}
+
+/// How near a ruler's end point a click grabs it, in screen pixels (ScanIt's own `GRAB`).
+const GRAB: f64 = 8.0;
+
+/// A line of a menu Rust opened (a tool's arrow, the angles of a drawn line).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum MenuCommand {
+    /// A title line: nothing to do.
+    Title,
+    /// The plain ruler, or the Percentage of the settings when it is not 100 %.
+    CalibrateRuler,
+    /// Any Percentage, typed.
+    CalibratePercent,
+    /// Draw a line of known distance, then type that distance.
+    ResizeToRuler,
+    /// The scan straight again.
+    UndoStraighten,
+    /// Type how far the scan is turned.
+    TurnBy,
+    /// The drawn line should point at this angle.
+    PointAt(f64),
+    /// Type the angle the drawn line should point at.
+    CustomAngle,
+}
+
+/// What the number question is about.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum NumberAsk {
+    /// A ruler's Percentage.
+    Percentage,
+    /// The real distance of the drawn line.
+    Distance { key: ScanKey, now_mm: f64 },
+    /// How far to turn the scan, in all.
+    TurnBy { key: ScanKey },
+    /// The angle the drawn line should point at.
+    PointAt { key: ScanKey, line_angle: f64 },
 }
 
 /// What the running scan is for: a new group (a prescan or full scan of the whole bed), or a
@@ -122,6 +165,24 @@ struct AppState {
     filter_shown: (bool, Sharpen),
     folder: PathBuf,
     view: Option<ViewSig>,
+    /// The shown scan, finished at the view's size, before its rulers are drawn in.
+    view_base: Option<Arc<Picture>>,
+    /// Screen pixels per pixel of [`AppState::view_base`], as the view last said.
+    view_scale: f64,
+    /// The mouse on the shown scan.
+    gestures: Gestures,
+    /// Shift was held when the button went down.
+    shift: bool,
+    /// The next line drawn is for Resize Picture to Ruler.
+    resize_line: bool,
+    /// The calibration new rulers get (ScanIt's own `scan_view.new_ruler`).
+    new_ruler: Ruler,
+    /// The Percentage of the settings (ScanIt's own `ruler_percent`).
+    ruler_percent: f64,
+    /// The lines of the menu Rust opened last.
+    rust_menu: Vec<MenuCommand>,
+    /// The number question open now.
+    number: Option<NumberAsk>,
 }
 
 impl AppState {
@@ -320,6 +381,7 @@ fn tool_items(
                 enabled: false,
                 on: false,
                 icon: Default::default(),
+                menu: false,
             },
             Some(action) => {
                 let entry = entry_of(*action, runtime_ready(*action, state), state);
@@ -342,6 +404,7 @@ fn tool_items(
                         .icon
                         .map(|name| icon_image(&icons, name))
                         .unwrap_or_default(),
+                    menu: matches!(action, Action::MeasureTool | Action::StraightenTool),
                 }
             }
         })
@@ -392,10 +455,12 @@ fn refresh_commands(window: &MainWindow, state: &SharedState) {
     window.set_scan_items_b(menu_slots(window, menu::SCAN_B, &st));
     window.set_view_items_a(menu_slots(window, menu::VIEW_A, &st));
     window.set_help_items_a(menu_slots(window, menu::HELP_A, &st));
-    let active = match st.tool {
-        Tool::Select => Some(Action::SelectTool),
-        Tool::Hold => Some(Action::HoldTool),
-    };
+    let active = Some(match st.tool {
+        Tool::Select => Action::SelectTool,
+        Tool::Hold => Action::HoldTool,
+        Tool::Measure => Action::MeasureTool,
+        Tool::Straighten => Action::StraightenTool,
+    });
     window.set_tools(tool_items(window, toolbar::MAIN_TOOLBAR, &st, active));
     window.set_panel_tools(tool_items(window, toolbar::PANEL_TOP, &st, None));
     window.set_bottom_tools(tool_items(window, toolbar::PANEL_BOTTOM, &st, None));
@@ -475,6 +540,8 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
         }
         Action::SelectTool => set_tool(window, state, Tool::Select),
         Action::HoldTool => set_tool(window, state, Tool::Hold),
+        Action::MeasureTool => set_tool(window, state, Tool::Measure),
+        Action::StraightenTool => set_tool(window, state, Tool::Straighten),
         Action::ShowPreview => {
             lock(state).session.show_preview();
             refresh_session(window, state);
@@ -528,9 +595,32 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
 }
 
 fn set_tool(window: &MainWindow, state: &SharedState, tool: Tool) {
-    lock(state).tool = tool;
+    let no_scan = {
+        let mut st = lock(state);
+        st.tool = tool;
+        if tool != Tool::Straighten {
+            st.gestures.line = None;
+        }
+        st.resize_line = false;
+        st.session.shown().is_none()
+    };
     let draggable = tool == Tool::Select && window.get_has_image() && window.get_show_crop();
     window.set_crop_draggable(draggable);
+    if no_scan {
+        match tool {
+            Tool::Measure => say(
+                window,
+                "Rulers go on scans: choose a scan on the right, then drag on it.",
+            ),
+            Tool::Straighten => say(
+                window,
+                "Straightening works on scans: choose a scan on the right, then drag on it.",
+            ),
+            Tool::Select | Tool::Hold => {}
+        }
+    }
+    draw_overlay(window, state);
+    refresh_commands(window, state);
 }
 
 // ------------------------------------------------------------------ devices
@@ -837,8 +927,17 @@ fn show_view(window: &MainWindow, state: &SharedState) {
         ViewSig::Empty
     };
     if st.view.as_ref() == Some(&sig) {
+        drop(st);
+        draw_overlay(window, state);
         return;
     }
+    let same_scan =
+        matches!((&st.view, &sig), (Some(ViewSig::Scan(a, ..)), ViewSig::Scan(b, ..)) if a == b);
+    if !same_scan {
+        st.gestures.reset();
+        st.resize_line = false;
+    }
+    st.view_base = None;
     match &sig {
         ViewSig::Scan(..) => {
             let Some(scan) = st.session.shown() else {
@@ -857,6 +956,7 @@ fn show_view(window: &MainWindow, state: &SharedState) {
             );
             let filter = (scan.settings.adjust.descreen, scan.settings.adjust.sharpen);
             show_picture(window, &picture);
+            st.view_base = Some(Arc::new(picture));
             set_bed(window, w_mm, h_mm);
             window.set_show_crop(false);
             // the Filter boxes show the scan's own filter (ScanIt's own `show_filter_of`)
@@ -891,7 +991,576 @@ fn show_view(window: &MainWindow, state: &SharedState) {
     window.set_crop_draggable(draggable);
     st.view = Some(sig);
     drop(st);
+    draw_overlay(window, state);
     update_zoom_text(window);
+}
+
+// ------------------------------------------------------------------ rulers and straightening
+
+/// The shown scan with its rulers (as they are being dragged), the chosen one's end points
+/// and a line being drawn laid over it; the chosen ruler's length in the status bar.
+fn draw_overlay(window: &MainWindow, state: &SharedState) {
+    let st = lock(state);
+    let (Some(scan), Some(base)) = (st.session.shown(), st.view_base.clone()) else {
+        return;
+    };
+    let k = scan.shown_scale(&base);
+    let own = st.gestures.rulers(&scan.rulers);
+    let rulers: Vec<Ruler> = own.iter().map(|r| r.scaled(k)).collect();
+    let mut marks = Vec::new();
+    if let Some(r) = st.gestures.chosen.and_then(|i| rulers.get(i)) {
+        marks.push(Mark::Chosen(*r));
+    }
+    if let Some(line) = st.gestures.line {
+        marks.push(Mark::Line(line.scaled(k)));
+    }
+    let picture = scanplus_raster::burn_rulers(&base, &rulers, scan.dpi * k);
+    let scale = f64::from(window.get_view_scale());
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        st.view_scale
+    };
+    let picture = scanplus_raster::draw_marks(&picture, &marks, scale);
+    let chosen = st.gestures.chosen.and_then(|i| own.get(i)).copied();
+    let line = st.gestures.line;
+    let dpi = scan.dpi;
+    drop(st);
+    show_picture(window, &picture);
+    if let Some(r) = chosen {
+        window.set_status_text(format!("{:.1} mm  \u{b7}  {}", r.length_mm(dpi), r.label()).into());
+    } else if let Some(line) = line {
+        window.set_status_text(
+            format!(
+                "{:.1} mm, pointing at {:.1}\u{b0}",
+                line.length_mm(dpi),
+                line.angle()
+            )
+            .into(),
+        );
+    }
+}
+
+/// The calibration of File > Settings: plain at 100 %, otherwise it overrides (ScanIt's own
+/// `default_ruler`).
+fn default_ruler(percent: f64) -> Ruler {
+    let scale = percent / 100.0;
+    let kind = if (scale - 1.0).abs() < f64::EPSILON {
+        RulerKind::Plain
+    } else {
+        RulerKind::Override
+    };
+    Ruler::new(0.0, 0.0, 0.0, 0.0).calibrated(scale, kind)
+}
+
+/// The ruler the calibration menu is about: the chosen one, else the one new rulers copy.
+fn target_ruler(st: &AppState) -> Ruler {
+    st.session
+        .shown()
+        .and_then(|scan| st.gestures.chosen.and_then(|i| scan.rulers.get(i)))
+        .copied()
+        .unwrap_or(st.new_ruler)
+}
+
+/// A point of the view, given in fractions of the picture, in finished-scan pixels; and how
+/// many finished-scan pixels a screen pixel is.
+fn view_point(st: &AppState, fx: f32, fy: f32) -> Option<((f64, f64), f64)> {
+    let scan = st.session.shown()?;
+    let (w, h) = scan.finished_size();
+    let k = st.view_base.as_ref().map_or(1.0, |b| scan.shown_scale(b));
+    let per_screen = 1.0 / (st.view_scale * k).max(1e-6);
+    Some((
+        (f64::from(fx) * f64::from(w), f64::from(fy) * f64::from(h)),
+        per_screen,
+    ))
+}
+
+fn view_press(window: &MainWindow, state: &SharedState, fx: f32, fy: f32, shift: bool, scale: f32) {
+    {
+        let mut st = lock(state);
+        if scale.is_finite() && scale > 0.0 {
+            st.view_scale = f64::from(scale);
+        }
+        st.shift = shift;
+        let Some((p, per_screen)) = view_point(&st, fx, fy) else {
+            return;
+        };
+        let Some((rulers, dpi)) = st.session.shown().map(|s| (s.rulers.clone(), s.dpi)) else {
+            return;
+        };
+        let mode = if st.resize_line || st.tool == Tool::Straighten {
+            PressMode::Line
+        } else if st.tool == Tool::Measure {
+            PressMode::Measure(st.new_ruler)
+        } else {
+            PressMode::Select
+        };
+        st.gestures.press(mode, p, &rulers, dpi, GRAB * per_screen);
+    }
+    draw_overlay(window, state);
+}
+
+fn view_move(window: &MainWindow, state: &SharedState, fx: f32, fy: f32) {
+    {
+        let mut st = lock(state);
+        if !st.gestures.dragging() {
+            return;
+        }
+        let Some((p, _)) = view_point(&st, fx, fy) else {
+            return;
+        };
+        let level = st.shift;
+        st.gestures.moved(p, level);
+    }
+    draw_overlay(window, state);
+}
+
+fn view_release(window: &MainWindow, state: &SharedState, fx: f32, fy: f32, at: (f32, f32)) {
+    let (outcome, key, resize) = {
+        let mut st = lock(state);
+        let Some((p, per_screen)) = view_point(&st, fx, fy) else {
+            return;
+        };
+        let Some((key, dpi)) = st.session.shown().map(|s| (s.key, s.dpi)) else {
+            return;
+        };
+        let level = st.shift;
+        st.gestures.moved(p, level);
+        (
+            st.gestures.release(dpi, GRAB * per_screen),
+            key,
+            st.resize_line,
+        )
+    };
+    match outcome {
+        Outcome::Nothing => draw_overlay(window, state),
+        Outcome::Rulers { rulers, added } => keep_rulers(window, state, key, rulers, added),
+        Outcome::Line(line) if resize => {
+            let Some(dpi) = lock(state).session.shown().map(|s| s.dpi) else {
+                return;
+            };
+            let now_mm = line.length_px() * scanplus_core::model::MM_PER_INCH / dpi.max(1.0);
+            ask_number(
+                window,
+                state,
+                NumberAsk::Distance { key, now_mm },
+                "Resize Picture to Ruler",
+                "Real distance between the two points (mm). The picture is scaled to match:",
+                &format!("{now_mm:.1}"),
+            );
+        }
+        Outcome::Line(line) => angle_menu(window, state, line, at),
+    }
+}
+
+/// The rulers of a scan were laid, moved or removed: they are kept with it (Undo takes them
+/// back); a new one sends the tool back to Select (one ruler per drag, as ScanIt does).
+fn keep_rulers(
+    window: &MainWindow,
+    state: &SharedState,
+    key: ScanKey,
+    rulers: Vec<Ruler>,
+    added: bool,
+) {
+    let (n, name) = {
+        let mut st = lock(state);
+        let n = rulers.len();
+        st.session
+            .edit_scan(key, Change::Ruler, |scan| scan.rulers = rulers);
+        let name = st
+            .session
+            .scan(key)
+            .map(|s| s.name.clone())
+            .unwrap_or_default();
+        (n, name)
+    };
+    if added {
+        set_tool(window, state, Tool::Select);
+    }
+    refresh_session(window, state);
+    say(
+        window,
+        &format!("{n} ruler(s) on {name}; they are saved with it."),
+    );
+}
+
+fn view_key(window: &MainWindow, state: &SharedState, delete: bool) {
+    let outcome = {
+        let mut st = lock(state);
+        if delete {
+            let rulers = st
+                .session
+                .shown()
+                .map(|s| s.rulers.clone())
+                .unwrap_or_default();
+            st.gestures.delete(&rulers)
+        } else {
+            st.gestures.chosen = None;
+            st.gestures.line = None;
+            Outcome::Nothing
+        }
+    };
+    let key = lock(state).session.shown().map(|s| s.key);
+    match (outcome, key) {
+        (Outcome::Rulers { rulers, .. }, Some(key)) => {
+            keep_rulers(window, state, key, rulers, false)
+        }
+        _ => draw_overlay(window, state),
+    }
+}
+
+/// Opens a menu Rust filled at `(x, y)` of the window.
+fn open_menu(
+    window: &MainWindow,
+    state: &SharedState,
+    lines: Vec<(String, bool, MenuCommand)>,
+    at: (f32, f32),
+) {
+    let slots: Vec<MenuSlot> = lines
+        .iter()
+        .map(|(title, enabled, command)| MenuSlot {
+            title: title.as_str().into(),
+            enabled: *enabled && *command != MenuCommand::Title,
+            icon: Default::default(),
+        })
+        .collect();
+    lock(state).rust_menu = lines.into_iter().map(|(_, _, c)| c).collect();
+    window.set_rust_menu_items(ModelRc::new(VecModel::from(slots)));
+    window.invoke_open_menu(at.0, at.1);
+}
+
+/// The arrow beside Measure (the calibration) or Straighten (undo it, turn by).
+fn tool_menu(window: &MainWindow, state: &SharedState, index: i32, at: (f32, f32)) {
+    let action = toolbar::MAIN_TOOLBAR
+        .get(usize::try_from(index).unwrap_or(usize::MAX))
+        .copied()
+        .flatten();
+    let lines = {
+        let st = lock(state);
+        match action {
+            Some(Action::MeasureTool) => {
+                let r = target_ruler(&st);
+                let mine = default_ruler(st.ruler_percent);
+                let tick = |on: bool| if on { "\u{2713} " } else { "    " };
+                vec![
+                    (
+                        format!(
+                            "{}{}",
+                            tick(r.kind != RulerKind::Percent),
+                            if mine.kind == RulerKind::Override {
+                                "Ruler (override)"
+                            } else {
+                                "Ruler"
+                            }
+                        ),
+                        true,
+                        MenuCommand::CalibrateRuler,
+                    ),
+                    (
+                        format!(
+                            "{}Percentage... ({:.2} %)",
+                            tick(r.kind == RulerKind::Percent),
+                            r.scale * 100.0
+                        ),
+                        true,
+                        MenuCommand::CalibratePercent,
+                    ),
+                    (
+                        "    Resize Picture to Ruler...".to_owned(),
+                        st.session.shown().is_some(),
+                        MenuCommand::ResizeToRuler,
+                    ),
+                ]
+            }
+            Some(Action::StraightenTool) => {
+                let angle = st.session.shown().map_or(0.0, |s| s.settings.adjust.angle);
+                vec![
+                    (
+                        if angle == 0.0 {
+                            "Undo Straightening".to_owned()
+                        } else {
+                            format!("Undo Straightening ({angle:+.2}\u{b0})")
+                        },
+                        angle != 0.0,
+                        MenuCommand::UndoStraighten,
+                    ),
+                    (
+                        "Turn by...".to_owned(),
+                        st.session.shown().is_some(),
+                        MenuCommand::TurnBy,
+                    ),
+                ]
+            }
+            _ => return,
+        }
+    };
+    open_menu(window, state, lines, at);
+}
+
+/// A line was drawn on the shown scan: a menu of angles for it (ScanIt's own `on_angle_line`;
+/// the turned picture is not shown while pointing at a line, `ASAMALAR.md` > Açık kalemler).
+fn angle_menu(window: &MainWindow, state: &SharedState, line: Ruler, at: (f32, f32)) {
+    let mut lines = vec![(
+        format!("The line points at {:.1}\u{b0}", line.angle()),
+        false,
+        MenuCommand::Title,
+    )];
+    for target in [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0] {
+        lines.push((
+            format!("{target}\u{b0}"),
+            true,
+            MenuCommand::PointAt(target),
+        ));
+    }
+    lines.push(("Custom angle...".to_owned(), true, MenuCommand::CustomAngle));
+    open_menu(window, state, lines, at);
+}
+
+/// A line of the menu Rust opened was chosen.
+fn rust_menu_picked(window: &MainWindow, state: &SharedState, index: i32) {
+    let command = lock(state)
+        .rust_menu
+        .get(usize::try_from(index).unwrap_or(usize::MAX))
+        .copied();
+    let Some(command) = command else {
+        return;
+    };
+    let shown = lock(state)
+        .session
+        .shown()
+        .map(|s| (s.key, s.settings.adjust.angle));
+    let line = lock(state).gestures.line;
+    match command {
+        MenuCommand::Title => {}
+        MenuCommand::CalibrateRuler => {
+            let model = default_ruler(lock(state).ruler_percent);
+            calibrate(window, state, model);
+        }
+        MenuCommand::CalibratePercent => {
+            let now = target_ruler(&lock(state)).scale * 100.0;
+            ask_number(
+                window,
+                state,
+                NumberAsk::Percentage,
+                "Ruler",
+                "Percentage (the original is shown at, %):",
+                &format!("{now:.2}"),
+            );
+        }
+        MenuCommand::ResizeToRuler => {
+            if shown.is_none() {
+                say(
+                    window,
+                    "This works on scans: choose one on the right first.",
+                );
+                return;
+            }
+            {
+                let mut st = lock(state);
+                st.resize_line = true;
+                st.gestures.line = None;
+            }
+            say(
+                window,
+                "Resize Picture to Ruler: drag from one point to another of known distance.",
+            );
+        }
+        MenuCommand::UndoStraighten => {
+            if let Some((key, _)) = shown {
+                turn_scan(window, state, key, 0.0);
+            }
+        }
+        MenuCommand::TurnBy => {
+            if let Some((key, angle)) = shown {
+                ask_number(
+                    window,
+                    state,
+                    NumberAsk::TurnBy { key },
+                    "Straighten",
+                    "Turn the picture clockwise by (degrees):",
+                    &format!("{angle:.2}"),
+                );
+            }
+        }
+        MenuCommand::PointAt(target) => {
+            if let (Some((key, now)), Some(line)) = (shown, line) {
+                lock(state).gestures.line = None;
+                set_tool(window, state, Tool::Select);
+                turn_scan(
+                    window,
+                    state,
+                    key,
+                    normal_angle(now + turn_to(line.angle(), target)),
+                );
+            }
+        }
+        MenuCommand::CustomAngle => {
+            if let (Some((key, _)), Some(line)) = (shown, line) {
+                ask_number(
+                    window,
+                    state,
+                    NumberAsk::PointAt {
+                        key,
+                        line_angle: line.angle(),
+                    },
+                    "Straighten",
+                    "The line should point at (degrees; 0 = right, 90 = up):",
+                    &format!("{:.1}", line.angle()),
+                );
+            }
+        }
+    }
+}
+
+/// Gives the chosen ruler (only that one) the calibration of `model`; with none chosen, the
+/// rulers drawn from now on get it (ScanIt's own `_calibrate`).
+fn calibrate(window: &MainWindow, state: &SharedState, model: Ruler) {
+    let chosen = {
+        let st = lock(state);
+        st.session.shown().and_then(|scan| {
+            st.gestures
+                .chosen
+                .filter(|i| *i < scan.rulers.len())
+                .map(|i| (scan.key, i, scan.rulers.clone()))
+        })
+    };
+    match chosen {
+        Some((key, index, mut rulers)) => {
+            if let Some(r) = rulers.get_mut(index) {
+                *r = r.calibrated(model.scale, model.kind);
+            }
+            say(window, &format!("Chosen ruler: {}.", model.label()));
+            keep_rulers(window, state, key, rulers, false);
+        }
+        None => {
+            lock(state).new_ruler = model;
+            say(window, &format!("New rulers: {}.", model.label()));
+        }
+    }
+}
+
+/// Turns a scan by `angle` degrees clockwise in all (ScanIt's own `set_scan_angle`).
+fn turn_scan(window: &MainWindow, state: &SharedState, key: ScanKey, angle: f64) {
+    let (changed, name, now) = {
+        let mut st = lock(state);
+        let changed = st.session.set_angle(key, angle);
+        let (name, now) = st
+            .session
+            .scan(key)
+            .map(|s| (s.name.clone(), s.settings.adjust.angle))
+            .unwrap_or_default();
+        (changed, name, now)
+    };
+    if changed {
+        say(
+            window,
+            &if now == 0.0 {
+                format!("{name} is straight again.")
+            } else {
+                format!("{name} turned by {now:+.2}\u{b0}.")
+            },
+        );
+    }
+    refresh_session(window, state);
+}
+
+/// Asks for one number in the window's own question layer.
+fn ask_number(
+    window: &MainWindow,
+    state: &SharedState,
+    ask: NumberAsk,
+    title: &str,
+    label: &str,
+    value: &str,
+) {
+    lock(state).number = Some(ask);
+    window.set_number_title(title.into());
+    window.set_number_label(label.into());
+    window.set_number_text(value.into());
+    window.set_number_visible(true);
+}
+
+/// The number question was answered (`ok`) or cancelled.
+fn number_done(window: &MainWindow, state: &SharedState, ok: bool) {
+    let Some(ask) = lock(state).number else {
+        window.set_number_visible(false);
+        return;
+    };
+    let value = window
+        .get_number_text()
+        .trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite());
+    if ok && value.is_none() {
+        say(window, "Type a number, e.g. 12.5");
+        return;
+    }
+    lock(state).number = None;
+    window.set_number_visible(false);
+    let value = value.filter(|_| ok);
+    match ask {
+        NumberAsk::Percentage => {
+            if let Some(v) = value.filter(|v| (1.0..=10_000.0).contains(v)) {
+                calibrate(
+                    window,
+                    state,
+                    Ruler::new(0.0, 0.0, 0.0, 0.0).calibrated(v / 100.0, RulerKind::Percent),
+                );
+            }
+        }
+        NumberAsk::Distance { key, now_mm } => {
+            {
+                let mut st = lock(state);
+                st.resize_line = false;
+                st.gestures.line = None;
+            }
+            if let Some(v) = value.filter(|v| *v > 0.0 && now_mm > 0.0) {
+                let k = v / now_mm;
+                let done = lock(state).session.scale_scan(key, k);
+                let text = {
+                    let st = lock(state);
+                    st.session.scan(key).map(|s| {
+                        let (w, h) = s.size_mm();
+                        format!(
+                            "{}: scaled to {:.2} %, {w:.1} x {h:.1} mm.",
+                            s.name,
+                            k * 100.0
+                        )
+                    })
+                };
+                match (done, text) {
+                    (true, Some(text)) => say(window, &text),
+                    _ => say(window, "That size cannot be made."),
+                }
+            }
+            refresh_session(window, state);
+        }
+        NumberAsk::TurnBy { key } => {
+            if let Some(v) = value.filter(|v| (-180.0..=180.0).contains(v)) {
+                turn_scan(window, state, key, v);
+            }
+        }
+        NumberAsk::PointAt { key, line_angle } => {
+            lock(state).gestures.line = None;
+            set_tool(window, state, Tool::Select);
+            if let Some(v) = value.filter(|v| (-360.0..=360.0).contains(v)) {
+                let now = lock(state)
+                    .session
+                    .scan(key)
+                    .map_or(0.0, |s| s.settings.adjust.angle);
+                turn_scan(
+                    window,
+                    state,
+                    key,
+                    normal_angle(now + turn_to(line_angle, v)),
+                );
+            } else {
+                draw_overlay(window, state);
+            }
+        }
+    }
 }
 
 fn show_picture(window: &MainWindow, picture: &Picture) {
@@ -1714,6 +2383,9 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         .map_or_else(default_folder, PathBuf::from);
     // the default is "Scan | 300 dpi"; the last one only when the settings say to keep it
     // (ScanIt's own `_load_settings`)
+    let ruler_percent = store
+        .float(Setting::RulerPercent, 100.0)
+        .clamp(1.0, 10_000.0);
     let remember = store.flag(Setting::RememberResolution, false);
     let scan_dpi = store.int(Setting::ScanResolution, 300).max(1) as u32;
     let mode = if remember {
@@ -1742,6 +2414,15 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         filter_shown: (false, Sharpen::None),
         folder,
         view: None,
+        view_base: None,
+        view_scale: 1.0,
+        gestures: Gestures::default(),
+        shift: false,
+        resize_line: false,
+        new_ruler: default_ruler(ruler_percent),
+        ruler_percent,
+        rust_menu: Vec::new(),
+        number: None,
     }));
 
     // ------------------------------------------------------------------ menus
@@ -2138,6 +2819,71 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
                 say(&window, "Moved: Save and Print follow the new order.");
             }
             refresh_session(&window, &state);
+        });
+    }
+
+    // ------------------------------------------------------- rulers and straightening
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_tool_menu(move |index, x, y| {
+            if let Some(window) = weak.upgrade() {
+                tool_menu(&window, &state, index, (x, y));
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_rust_menu_picked(move |index| {
+            if let Some(window) = weak.upgrade() {
+                rust_menu_picked(&window, &state, index);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_number_done(move |ok| {
+            if let Some(window) = weak.upgrade() {
+                number_done(&window, &state, ok);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_view_press(move |fx, fy, shift, scale| {
+            if let Some(window) = weak.upgrade() {
+                view_press(&window, &state, fx, fy, shift, scale);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_view_move(move |fx, fy, _shift| {
+            if let Some(window) = weak.upgrade() {
+                view_move(&window, &state, fx, fy);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_view_release(move |fx, fy, x, y| {
+            if let Some(window) = weak.upgrade() {
+                view_release(&window, &state, fx, fy, (x, y));
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
+        window.on_view_key(move |delete| {
+            if let Some(window) = weak.upgrade() {
+                view_key(&window, &state, delete);
+            }
         });
     }
 

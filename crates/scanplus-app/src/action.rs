@@ -246,7 +246,6 @@ impl Action {
             Self::Save => Availability::Stage(Stage::Save),
             Self::Print => Availability::Stage(Stage::Print),
             Self::Settings => Availability::Stage(Stage::Save),
-            Self::MeasureTool | Self::StraightenTool => Availability::Stage(Stage::Rulers),
             // no dialog window exists yet to show it in (FormDialog comes with B5)
             Self::About => Availability::Stage(Stage::Save),
             Self::FindScanners
@@ -260,6 +259,8 @@ impl Action {
             | Self::ShowCoordinateRulers
             | Self::SelectTool
             | Self::HoldTool
+            | Self::MeasureTool
+            | Self::StraightenTool
             | Self::AddPictures
             | Self::OpenOutputFolder
             | Self::CopyScan

@@ -87,17 +87,27 @@ export struct ToolItem {
     enabled: bool,
     on: bool,
     icon: image,
+    // a small arrow beside the icon opens the button's own menu (Measure, Straighten)
+    menu: bool,
 }
 
 /// A flat toolbar icon that lights up under the mouse, as ScanIt's own `QToolButton` (auto-raise).
 component ToolButton inherits Rectangle {
     in property <ToolItem> item;
     callback clicked();
+    callback menu-clicked(length, length);
     height: 30px;
     border-radius: 2px;
     border-width: 1px;
     background: touch.pressed && item.enabled ? Colors.pressed : touch.has-hover && item.enabled ? Colors.hover : item.on ? Colors.selected : transparent;
     border-color: touch.has-hover && item.enabled ? Colors.hover-edge : item.on ? Colors.button-edge : transparent;
+    touch := TouchArea {
+        enabled: item.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
     HorizontalLayout {
         padding: 3px;
         spacing: 4px;
@@ -116,12 +126,26 @@ component ToolButton inherits Rectangle {
             font-weight: 700;
             vertical-alignment: center;
         }
-    }
+        if item.menu: Rectangle {
+            width: 12px;
+            background: arrow.has-hover && item.enabled ? Colors.pressed : transparent;
+            Path {
+                x: (parent.width - 7px) / 2;
+                y: (parent.height - 4px) / 2;
+                width: 7px;
+                height: 4px;
+                viewbox-width: 7;
+                viewbox-height: 4;
+                commands: "M 0 0 L 7 0 L 3.5 4 Z";
+                fill: item.enabled ? Colors.text : Colors.text-disabled;
+            }
 
-    touch := TouchArea {
-        enabled: item.enabled;
-        clicked => {
-            root.clicked();
+            arrow := TouchArea {
+                enabled: item.enabled;
+                clicked => {
+                    root.menu-clicked(root.absolute-position.x, root.absolute-position.y + root.height);
+                }
+            }
         }
     }
 
@@ -149,6 +173,7 @@ component ToolRow inherits Rectangle {
     in property <[ToolItem]> tools;
     in property <length> spacing: 1px;
     callback picked(int);
+    callback menu-picked(int, length, length);
     HorizontalLayout {
         padding: 2px;
         spacing: root.spacing;
@@ -165,6 +190,9 @@ component ToolRow inherits Rectangle {
                 item: tool;
                 clicked => {
                     root.picked(index);
+                }
+                menu-clicked(x, y) => {
+                    root.menu-picked(index, x, y);
                 }
             }
         }
@@ -192,10 +220,23 @@ component Section inherits Rectangle {
                 spacing: 4px;
                 alignment: start;
                 Text {
-                    text: root.title + (root.opened ? "  \u{25BE}" : "  \u{25B8}");
+                    text: root.title;
                     font-weight: 700;
                     color: Colors.text;
                     vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: 10px;
+                    Path {
+                        y: (parent.height - 8px) / 2;
+                        width: 8px;
+                        height: 8px;
+                        viewbox-width: 8;
+                        viewbox-height: 8;
+                        commands: root.opened ? "M 0 2 L 8 2 L 4 7 Z" : "M 2 0 L 7 4 L 2 8 Z";
+                        fill: Colors.text-weak;
+                    }
                 }
             }
 
@@ -666,6 +707,28 @@ export component MainWindow inherits Window {
     // -------------------------------------------------------------- middle
     in property <[ToolItem]> tools;
     callback tool-picked(int);
+    callback tool-menu(int, length, length);
+    // a menu Rust fills and opens (a tool's arrow, the angles of a drawn line)
+    in property <[MenuSlot]> rust-menu-items;
+    callback rust-menu-picked(int);
+    public function open-menu(x: length, y: length) {
+        root.popup-x = x;
+        root.popup-y = y;
+        rust-popup.show();
+    }
+    // asking for one number (a percentage, a distance, an angle)
+    in property <bool> number-visible;
+    in property <string> number-title;
+    in property <string> number-label;
+    in-out property <string> number-text;
+    callback number-done(bool);
+    // the shown scan: the mouse in fractions of the picture, the view's scale, Delete / Escape
+    callback view-press(float, float, bool, float);
+    callback view-move(float, float, bool);
+    callback view-release(float, float, length, length);
+    callback view-key(bool);
+    // screen pixels per pixel of the picture shown, so marks drawn into it keep their size
+    out property <float> view-scale: viewport.scale;
     in property <string> view-placeholder: "Press Prescan to scan the whole bed, then draw the crop box.";
     in property <image> view-image;
     in property <bool> has-image;
@@ -757,7 +820,7 @@ export component MainWindow inherits Window {
                                 }
 
                                 ToolButton {
-                                    item: { kind: ToolKind.button, label: "", tip: "Find scanners again", enabled: true, on: false, icon: Icons.arrow_refresh };
+                                    item: { kind: ToolKind.button, label: "", tip: "Find scanners again", enabled: true, on: false, icon: Icons.arrow_refresh, menu: false };
                                     clicked => {
                                         root.refresh-devices();
                                     }
@@ -1031,7 +1094,7 @@ export component MainWindow inherits Window {
                             padding: 2px;
                             prescan-btn := ToolButton {
                                 horizontal-stretch: 1;
-                                item: { kind: ToolKind.button, label: root.prescan-label, tip: root.prescan-tip, enabled: root.prescan-enabled, on: false, icon: Icons.scanner };
+                                item: { kind: ToolKind.button, label: root.prescan-label, tip: root.prescan-tip, enabled: root.prescan-enabled, on: false, icon: Icons.scanner, menu: false };
                                 clicked => {
                                     root.prescan-clicked();
                                 }
@@ -1043,7 +1106,7 @@ export component MainWindow inherits Window {
                             }
 
                             dpi-gear := ToolButton {
-                                item: { kind: ToolKind.button, label: "", tip: "Prescan (then scan the crop box) or scan the whole bed, and at which resolution", enabled: root.prescan-menu-enabled, on: false, icon: Icons.cog };
+                                item: { kind: ToolKind.button, label: "", tip: "Prescan (then scan the crop box) or scan the whole bed, and at which resolution", enabled: root.prescan-menu-enabled, on: false, icon: Icons.cog, menu: false };
                                 clicked => {
                                     dpi-popup.show();
                                 }
@@ -1077,6 +1140,18 @@ export component MainWindow inherits Window {
                 }
             }
 
+            rust-popup := PopupWindow {
+                x: min(root.popup-x, root.width - self.width - 4px);
+                y: min(root.popup-y, root.height - self.height - 4px);
+                MenuLines {
+                    items: root.rust-menu-items;
+                    picked(which) => {
+                        rust-popup.close();
+                        root.rust-menu-picked(which);
+                    }
+                }
+            }
+
             add-popup := PopupWindow {
                 x: min(root.popup-x, root.width - self.width - 4px);
                 y: min(root.popup-y, root.height - self.height - 4px);
@@ -1103,9 +1178,13 @@ export component MainWindow inherits Window {
                         height: 34px;
                         spacing: 16px;
                         ToolRow {
+                            horizontal-stretch: 0;
                             tools: root.tools;
                             picked(index) => {
                                 root.tool-picked(index);
+                            }
+                            menu-picked(index, x, y) => {
+                                root.tool-menu(index, x - root.absolute-position.x, y - root.absolute-position.y);
                             }
                         }
 
@@ -1178,6 +1257,38 @@ export component MainWindow inherits Window {
                                         background: transparent;
                                         border-width: 2px;
                                         border-color: #ff3b30;
+                                    }
+
+                                    scan-keys := FocusScope {
+                                        enabled: !root.show-crop;
+                                        key-pressed(event) => {
+                                            if event.text == Key.Delete || event.text == Key.Backspace {
+                                                root.view-key(true);
+                                                return accept;
+                                            }
+                                            if event.text == Key.Escape {
+                                                root.view-key(false);
+                                                return accept;
+                                            }
+                                            return reject;
+                                        }
+                                        scan-touch := TouchArea {
+                                            enabled: !root.show-crop;
+                                            pointer-event(event) => {
+                                                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                                    scan-keys.focus();
+                                                    root.view-press(self.mouse-x / holder.width, self.mouse-y / holder.height, event.modifiers.shift, viewport.scale);
+                                                }
+                                                if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                                                    root.view-release(self.mouse-x / holder.width, self.mouse-y / holder.height, self.absolute-position.x + self.mouse-x - root.absolute-position.x, self.absolute-position.y + self.mouse-y - root.absolute-position.y);
+                                                }
+                                            }
+                                            moved => {
+                                                if self.pressed {
+                                                    root.view-move(self.mouse-x / holder.width, self.mouse-y / holder.height, false);
+                                                }
+                                            }
+                                        }
                                     }
 
                                     drag := TouchArea {
@@ -1385,4 +1496,71 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    // the number question: a layer over the whole window that takes every click
+    if root.number-visible: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #00000040;
+        TouchArea { }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 3;
+            width: 360px;
+            height: number-box.preferred-height;
+            background: Colors.window;
+            border-width: 1px;
+            border-color: Colors.button-edge;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000060;
+            number-box := VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Text {
+                    text: root.number-title;
+                    font-weight: 700;
+                    color: Colors.text;
+                }
+
+                Text {
+                    text: root.number-label;
+                    wrap: word-wrap;
+                    color: Colors.text;
+                }
+
+                number-edit := LineEdit {
+                    text <=> root.number-text;
+                    accepted => {
+                        root.number-done(true);
+                    }
+                    init => {
+                        self.focus();
+                        self.select-all();
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 6px;
+                    Button {
+                        text: "OK";
+                        primary: true;
+                        clicked => {
+                            root.number-done(true);
+                        }
+                    }
+
+                    Button {
+                        text: "Cancel";
+                        clicked => {
+                            root.number-done(false);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
+

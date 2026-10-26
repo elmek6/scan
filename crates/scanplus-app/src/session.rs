@@ -12,7 +12,9 @@
 use std::sync::Arc;
 
 use scanplus_core::model::{ColorMode, MM_PER_INCH, Source};
-use scanplus_core::process::{Adjustments, Rotation, Sharpen, angled_size, oriented};
+use scanplus_core::process::{
+    Adjustments, Rotation, Sharpen, angled_size, normal_angle, oriented, reangled,
+};
 use scanplus_core::rulers::{Ruler, Turn};
 use scanplus_core::session::{ScanSettings, Timestamp, stamp_name};
 use scanplus_raster::{ColorSpace, Picture};
@@ -26,6 +28,8 @@ pub const DISPLAY_MAX: u32 = 1600;
 pub const THUMB: u32 = 150;
 /// The picture of a scan card, smaller than its mother's (ScanIt's own `CHILD_THUMB`).
 pub const CHILD_THUMB: u32 = 130;
+/// No scan is resized to more pixels than this (a 600 dpi A3 is about 70 million).
+pub const MAX_PIXELS: u64 = 400_000_000;
 
 /// The key of a group (a prescan or full scan of the whole bed); its number is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -175,9 +179,27 @@ impl RawScan {
         (f64::from(w) * k, f64::from(h) * k)
     }
 
-    /// Makes the card's picture again from [`RawScan::small`] and the scan's own corrections.
+    /// Makes the card's picture again from [`RawScan::small`], the scan's own corrections and
+    /// its rulers (ScanIt's own `thumbnail_of`).
     pub fn refresh_thumb(&mut self) {
-        self.thumb = Arc::new(card_picture(&self.small, &self.adjust(), CHILD_THUMB));
+        let picture = card_picture(&self.small, &self.adjust(), CHILD_THUMB);
+        self.thumb = Arc::new(self.with_rulers(&picture));
+    }
+
+    /// How many pixels of `shown` (the scan finished at a smaller size) make one pixel of the
+    /// finished scan.
+    #[must_use]
+    pub fn shown_scale(&self, shown: &Picture) -> f64 {
+        let (w, h) = self.finished_size();
+        f64::from(shown.width.max(shown.height)) / f64::from(w.max(h).max(1))
+    }
+
+    /// `shown` (the scan finished at any size) with the scan's rulers drawn in at that size.
+    #[must_use]
+    pub fn with_rulers(&self, shown: &Picture) -> Picture {
+        let k = self.shown_scale(shown);
+        let rulers: Vec<Ruler> = self.rulers.iter().map(|r| r.scaled(k)).collect();
+        scanplus_raster::burn_rulers(shown, &rulers, self.dpi * k)
     }
 }
 
@@ -1038,6 +1060,47 @@ impl Session {
         self.changed(change);
     }
 
+    /// Turns a scan by `angle` degrees clockwise in all (0: straight again); its rulers turn with
+    /// it (ScanIt's own `set_scan_angle`). Returns whether it changed.
+    pub fn set_angle(&mut self, key: ScanKey, angle: f64) -> bool {
+        let angle = (normal_angle(angle) * 10_000.0).round() / 10_000.0;
+        let Some(scan) = self.scan(key) else {
+            return false;
+        };
+        let old = scan.settings.adjust.angle;
+        if !angle.is_finite() || angle == old {
+            return false;
+        }
+        let (w, h) = scan.straight_size();
+        self.edit_scan(key, Change::Straighten, |scan| {
+            let map = reangled(w, h, old, angle);
+            scan.rulers = scan.rulers.iter().map(|r| r.mapped(&map)).collect();
+            scan.settings.adjust.angle = angle;
+        });
+        true
+    }
+
+    /// Scales a scan's pixels by `k` (its resolution stays); its rulers go with them (ScanIt's
+    /// own `scale_scan`). Refused when the result would be empty or larger than
+    /// [`MAX_PIXELS`].
+    pub fn scale_scan(&mut self, key: ScanKey, k: f64) -> bool {
+        let Some(scan) = self.scan(key) else {
+            return false;
+        };
+        let w = (f64::from(scan.image.width) * k).round();
+        let h = (f64::from(scan.image.height) * k).round();
+        if !k.is_finite() || k <= 0.0 || w < 1.0 || h < 1.0 || w * h > MAX_PIXELS as f64 {
+            return false;
+        }
+        let image = scanplus_raster::resized_lanczos(&scan.image, w as u32, h as u32);
+        self.edit_scan(key, Change::ResizePicture, |scan| {
+            scan.small = Arc::new(shrink(&image, DISPLAY_MAX));
+            scan.image = Arc::new(image);
+            scan.rulers = scan.rulers.iter().map(|r| r.scaled(k)).collect();
+        });
+        true
+    }
+
     /// Gives every group's card the corrections of the preview again.
     pub fn refresh_batch_thumbs(&mut self, preview_adjust: &Adjustments) {
         for batch in &mut self.batches {
@@ -1404,6 +1467,42 @@ mod tests {
         // keys are not reused after Close
         let b = scan(&mut s, None, "b");
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn straightening_turns_the_rulers_and_undo_takes_it_back() {
+        let mut s = Session::new();
+        let a = scan(&mut s, None, "a");
+        s.edit_scan(a, Change::Ruler, |x| {
+            x.rulers.push(Ruler::new(1.0, 1.0, 9.0, 1.0))
+        });
+        assert!(s.set_angle(a, 370.0));
+        let turned = s.scan(a).unwrap();
+        assert_eq!(turned.settings.adjust.angle, 10.0);
+        assert!(turned.finished_size().0 > 10);
+        assert!((turned.rulers[0].angle() - 350.0).abs() < 1e-6);
+        assert!(
+            !s.set_angle(a, 10.0),
+            "the same angle again changes nothing"
+        );
+        assert_eq!(s.undo(), Some(Change::Straighten));
+        assert_eq!(s.scan(a).unwrap().rulers[0], Ruler::new(1.0, 1.0, 9.0, 1.0));
+    }
+
+    #[test]
+    fn resizing_scales_pixels_and_rulers_and_refuses_nonsense() {
+        let mut s = Session::new();
+        let a = scan(&mut s, None, "a");
+        s.edit_scan(a, Change::Ruler, |x| {
+            x.rulers.push(Ruler::new(0.0, 0.0, 4.0, 0.0))
+        });
+        assert!(s.scale_scan(a, 2.0));
+        let big = s.scan(a).unwrap();
+        assert_eq!((big.image.width, big.image.height), (20, 40));
+        assert_eq!(big.rulers[0].x2, 8.0);
+        assert!(!s.scale_scan(a, 0.0));
+        assert!(!s.scale_scan(a, f64::NAN));
+        assert!(!s.scale_scan(a, 1e9));
     }
 
     #[test]
