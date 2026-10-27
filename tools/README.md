@@ -53,3 +53,9 @@ siyah-beyaz TIFF 8-bit gri olarak yazılıyor (Pillow'un paketli 1-bit Group4'u 
 
 `python tools/karsilastir_demo.py` demo tarayıcının tam yatak taramasını (`fake.DemoScanner`) karşılaştırır;
 beklenen çıktı `FARK YOK (<n> vaka)` biçimindedir.
+
+## Pencere deneme aracı
+
+`tools/pencere.ps1` (ajanlar için): açık Scan+ penceresinin görüntüsünü alır (`shot`), ona tıklar
+(`click`, `drag`, `wheel`, `move`) ya da tuş gönderir (`keys`). Koordinatlar pencere görüntüsündeki
+pikseldir; kullanım betiğin başında. Yalnızca `--demo` tarayıcıyla, gerçek tarama yokken kullanılır.

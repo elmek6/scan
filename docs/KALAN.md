@@ -70,11 +70,7 @@ PDF Touch+ karşılıkları `docs/pdftouch-notlari.md` tablosunda.
 - [ ] Yazıcının durum/tür/yer satırları (`GetPrinterW` seviye 2).
 - [ ] Basma iş parçacığı dışında ya da sayfa sayfa zamanlayıcıyla; ilerleme penceresi ve iptal.
 
-## 8. ScanIt kayıt defteri `adjust\` / `print\` devralma — %5
-
-`scanplus-app/src/store.rs` ana ayarları `reg query` ile ilk açılışta okuyor; `AdjustSetting` ve
-`PrintSetting` alt anahtarları (`adjust\`, `print\`) eklenmeli. ScanIt'i **çalıştırma** (kayıt
-defterine yazar); yalnızca `reg query` ile oku.
+## 8. ScanIt kayıt defteri `adjust\` / `print\` devralma — bitti (2026-10-27)
 
 ## Kapsam dışı (kullanıcı ya da donanım)
 

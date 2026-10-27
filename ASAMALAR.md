@@ -67,11 +67,8 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - Slint lisansı (GPLv3 / royalty-free) kararı bekliyor.
 - **B7'den kalan:** Python ScanIt ile yan yana görsel karşılaştırma turu yapılmadı (ScanIt'i
   çalıştırmak onun kayıt defteri ayarlarına yazar; tur kullanıcıya kaldı).
-- **ScanIt'in kayıt defteri ayarları kısmen devralınıyor (B1).** Ana pencere ayarları
-  (`Setting`: cihaz, kaynak, mod, klasör, çözünürlükler, ...) `reg query` ile ilk açılışta
-  okunuyor (`scanplus-app/src/store.rs`); `AdjustSetting`/`PrintSetting` ScanIt'in kayıt
-  defterinde alt anahtarlarda (`adjust\`, `print\`) olduğu için henüz devralınmıyor,
-  ilgili aşamada (B2/B6) eklenecek.
+- ScanIt'in kayıt defteri ayarları ilk açılışta `reg query /s` ile devralınıyor (ana, `adjust\`,
+  `print\`; REG_DWORD sayıları dahil). Print ayarlarının değerleri ScanIt'te hiç yazılmadıysa yok.
 
 ## Maliyet
 

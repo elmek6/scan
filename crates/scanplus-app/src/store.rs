@@ -9,15 +9,15 @@
 //!
 //! ScanIt kept its settings in the registry (`QSettings('ScanIt', 'ScanIt')`,
 //! `HKCU\Software\ScanIt\ScanIt`). The first time this program runs, without a file of its own,
-//! it asks `reg.exe` for that key and takes over the main-window settings it shares a name with.
-//! The adjust/print settings live in registry subkeys of their own and are not imported yet
-//! (`ASAMALAR.md > Açık kalemler`): they arrive with the stages that use them.
+//! it asks `reg.exe` for that key and its subkeys and takes over the settings it shares a name
+//! with: the main-window ones in the key itself, the adjust/print ones in the `adjust` and
+//! `print` subkeys (QSettings' `adjust/brightness` is the value `brightness` under `adjust`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use scanplus_settings::{Setting, SettingKey};
+use scanplus_settings::{AdjustSetting, PrintSetting, Setting, SettingKey};
 
 /// The folder under `%LOCALAPPDATA%` the file lives in.
 const FOLDER: &str = "Scan+";
@@ -132,19 +132,14 @@ impl Store {
         }
     }
 
-    /// Take over what `reg query` printed for ScanIt's key: only the main-window settings
-    /// (`Setting`), and only the ones that are not set here yet. `AdjustSetting`/`PrintSetting`
-    /// live in registry subkeys and are left for the stage that uses them.
+    /// Take over what `reg query /s` printed for ScanIt's key: the settings this program knows
+    /// (`Setting`, `AdjustSetting`, `PrintSetting`), and only the ones that are not set here yet.
     pub fn import_qsettings(&mut self, dump: &str) {
         for (name, values) in parse_registry(dump) {
-            let Some(key) = Setting::ALL
-                .iter()
-                .find(|k| k.stored_name().eq_ignore_ascii_case(&name))
-            else {
+            let Some(stored) = known_name(&name) else {
                 continue;
             };
-            let stored = normal(key.stored_name());
-            self.values.entry(stored).or_insert(values);
+            self.values.entry(normal(stored)).or_insert(values);
         }
     }
 }
@@ -152,6 +147,16 @@ impl Store {
 /// A key as it is looked up: ScanIt's own registry keys may differ in letter case.
 fn normal(name: &str) -> String {
     name.to_ascii_lowercase()
+}
+
+/// The stored name of a known setting, matched without regard to letter case.
+fn known_name(name: &str) -> Option<&'static str> {
+    Setting::ALL
+        .iter()
+        .map(|k| k.stored_name())
+        .chain(AdjustSetting::ALL.iter().map(|k| k.stored_name()))
+        .chain(PrintSetting::ALL.iter().map(|k| k.stored_name()))
+        .find(|stored| stored.eq_ignore_ascii_case(name))
 }
 
 /// `%LOCALAPPDATA%\Scan+\settings.txt`.
@@ -223,11 +228,21 @@ fn unescape(value: &str) -> String {
     out
 }
 
-/// The values of `reg query`'s output: `    name    REG_SZ    value` a line.
+/// The values of `reg query /s`'s output: a key's full path on a line of its own, then
+/// `    name    REG_SZ    value` a line. A value in a subkey of ScanIt's key is named the way
+/// QSettings names it, `subkey/name`; one in a key outside it is left out.
 fn parse_registry(dump: &str) -> Vec<(String, Vec<String>)> {
     let mut found = Vec::new();
+    // `Some("")` in ScanIt's key itself, `Some("adjust/")` in its subkey, `None` elsewhere.
+    let mut prefix = Some(String::new());
     for line in dump.lines() {
         let Some(line) = line.strip_prefix("    ") else {
+            if !line.trim().is_empty() {
+                prefix = section_prefix(line.trim());
+            }
+            continue;
+        };
+        let Some(prefix) = &prefix else {
             continue;
         };
         let mut parts = line.splitn(3, "    ");
@@ -243,17 +258,40 @@ fn parse_registry(dump: &str) -> Vec<(String, Vec<String>)> {
                 .filter(|item| !item.is_empty())
                 .map(str::to_owned)
                 .collect(),
+            // QSettings writes an `int` as a DWORD; a negative one is its two's complement.
+            "REG_DWORD" => {
+                let Ok(number) = u32::from_str_radix(data.trim().trim_start_matches("0x"), 16)
+                else {
+                    continue;
+                };
+                vec![number.cast_signed().to_string()]
+            }
             _ => continue,
         };
-        found.push((name.trim().to_owned(), values));
+        found.push((format!("{prefix}{}", name.trim()), values));
     }
     found
 }
 
-/// Ask Windows for ScanIt's settings; `None` when there are none.
+/// The QSettings group of a key `reg query /s` named: `""` for ScanIt's key, `"adjust/"` for
+/// its subkey `adjust`, `None` for a key that is not under it.
+fn section_prefix(key: &str) -> Option<String> {
+    let root = QSETTINGS_KEY.replacen("HKCU", "HKEY_CURRENT_USER", 1);
+    if !key.get(..root.len())?.eq_ignore_ascii_case(&root) {
+        return None;
+    }
+    let rest = key.get(root.len()..)?;
+    if rest.is_empty() {
+        return Some(String::new());
+    }
+    let group = rest.strip_prefix('\\')?;
+    Some(format!("{}/", group.replace('\\', "/")))
+}
+
+/// Ask Windows for ScanIt's settings, its subkeys included; `None` when there are none.
 fn query_qsettings() -> Option<String> {
     let output = Command::new("reg")
-        .args(["query", QSETTINGS_KEY])
+        .args(["query", QSETTINGS_KEY, "/s"])
         .output()
         .ok()?;
     output
@@ -296,5 +334,33 @@ mod tests {
         store.import_qsettings(dump);
         assert_eq!(store.text(Setting::Device), Some("Already set".to_owned()));
         assert_eq!(store.text(Setting::Source), Some("Flatbed".to_owned()));
+    }
+
+    #[test]
+    fn subkeys_and_numbers_are_taken_over() {
+        let dump = r"
+HKEY_CURRENT_USER\Software\ScanIt\ScanIt
+    jpegQuality    REG_DWORD    0x5a
+
+HKEY_CURRENT_USER\Software\ScanIt\ScanIt\adjust
+    brightness    REG_DWORD    0xffffffec
+    mirror    REG_SZ    true
+
+HKEY_CURRENT_USER\Software\ScanIt\ScanIt\print
+    page_scaling    REG_SZ    FIT
+
+HKEY_CURRENT_USER\Software\Other
+    invert    REG_SZ    true
+";
+        let mut store = Store::in_memory();
+        store.import_qsettings(dump);
+        assert_eq!(store.int(Setting::JpegQuality, 0), 90);
+        assert_eq!(store.int(AdjustSetting::Brightness, 0), -20);
+        assert!(store.flag(AdjustSetting::Mirror, false));
+        assert!(!store.flag(AdjustSetting::Invert, false));
+        assert_eq!(
+            store.text(PrintSetting::PageScaling),
+            Some("FIT".to_owned())
+        );
     }
 }
