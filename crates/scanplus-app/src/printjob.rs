@@ -178,6 +178,35 @@ impl ScaleChoice {
             .collect()
     }
 
+    /// The lines of the Print window's list: [`ScaleChoice::all`], then "Custom percentage",
+    /// where any percentage is typed (ScanIt's list can be typed into).
+    #[must_use]
+    pub fn list_labels() -> Vec<String> {
+        Self::all()
+            .into_iter()
+            .map(Self::label)
+            .chain(std::iter::once("Custom percentage".to_owned()))
+            .collect()
+    }
+
+    /// The line of the list that shows this choice: a percentage the list does not offer is
+    /// the "Custom percentage" line.
+    #[must_use]
+    pub fn list_index(self) -> usize {
+        let all = Self::all();
+        all.iter().position(|c| *c == self).unwrap_or(all.len())
+    }
+
+    /// The choice line `index` of the list stands for; on the "Custom percentage" line, what
+    /// `typed` says (100 % while it is no percentage).
+    #[must_use]
+    pub fn from_list(index: usize, typed: &str) -> Self {
+        Self::all()
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| Self::Percent(parse_percent(typed).unwrap_or(100.0)))
+    }
+
     /// The line's text.
     #[must_use]
     pub fn label(self) -> String {
@@ -220,6 +249,24 @@ impl ScaleChoice {
             "SHRINK" => Some(Self::Shrink),
             other => parse_percent(other).map(Self::Percent),
         }
+    }
+}
+
+/// The Status line of the Print window for a printer's `PRINTER_INFO_2::Status` bits, as Qt's
+/// `QPrinterInfo.state()` reads them on Windows and ScanIt's `STATES` names them: nothing (or
+/// only waiting, power save) is "Ready", work in hand is "Printing", anything else "Error".
+#[must_use]
+pub fn printer_status_label(status: u32) -> &'static str {
+    // PRINTER_STATUS_WAITING, PRINTER_STATUS_POWER_SAVE
+    const IDLE: u32 = 0x2000 | 0x0100_0000;
+    // PRINTING, BUSY, INITIALIZING, IO_ACTIVE, PROCESSING, WARMING_UP
+    const ACTIVE: u32 = 0x400 | 0x200 | 0x8000 | 0x100 | 0x4000 | 0x1_0000;
+    if status == 0 || status & IDLE != 0 {
+        "Ready"
+    } else if status & ACTIVE != 0 {
+        "Printing"
+    } else {
+        "Error"
     }
 }
 
@@ -484,6 +531,32 @@ mod tests {
         assert_eq!(parse_percent("66,5 %"), Some(66.5));
         assert_eq!(parse_percent("0"), None);
         assert_eq!(parse_percent("5000"), None);
+    }
+
+    #[test]
+    fn a_printer_status_reads_as_scanit_shows_it() {
+        assert_eq!(printer_status_label(0), "Ready");
+        assert_eq!(printer_status_label(0x0100_0000), "Ready");
+        assert_eq!(printer_status_label(0x400), "Printing");
+        assert_eq!(printer_status_label(0x80), "Error");
+        assert_eq!(printer_status_label(0x10), "Error");
+    }
+
+    #[test]
+    fn a_typed_percentage_is_the_custom_line_of_the_list() {
+        let custom = ScaleChoice::list_labels().len() - 1;
+        assert_eq!(ScaleChoice::Percent(137.0).list_index(), custom);
+        assert_eq!(ScaleChoice::Percent(50.0).list_index(), custom - 5);
+        assert_eq!(ScaleChoice::Fit.list_index(), 0);
+        assert_eq!(
+            ScaleChoice::from_list(custom, "137 %"),
+            ScaleChoice::Percent(137.0)
+        );
+        assert_eq!(
+            ScaleChoice::from_list(custom, "abc"),
+            ScaleChoice::Percent(100.0)
+        );
+        assert_eq!(ScaleChoice::from_list(1, "137"), ScaleChoice::Actual);
     }
 
     #[test]

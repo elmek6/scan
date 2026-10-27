@@ -2523,6 +2523,7 @@ fn open_print(window: &MainWindow, state: &SharedState, only: Option<CardKey>) {
             .collect::<Vec<_>>(),
     )));
     window.set_printer_index(printers.iter().position(|p| *p == printer).unwrap_or(0) as i32);
+    show_printer_info(window, &printer);
     window.set_print_all_label(format!("All scans ({n})").into());
     window.set_print_ticked_label(format!("Ticked scans ({})", ticked.len()).into());
     window.set_print_ticked_enabled(!ticked.is_empty());
@@ -2548,14 +2549,16 @@ fn open_print(window: &MainWindow, state: &SharedState, only: Option<CardKey>) {
     window.set_print_reverse(form.reverse);
     window.set_print_copies(1);
     window.set_print_collate(form.collate);
-    let scales = ScaleChoice::all();
     window.set_scale_items(ModelRc::new(VecModel::from(
-        scales
-            .iter()
-            .map(|c| slint::SharedString::from(c.label()))
+        ScaleChoice::list_labels()
+            .into_iter()
+            .map(slint::SharedString::from)
             .collect::<Vec<_>>(),
     )));
-    window.set_scale_index(scales.iter().position(|c| *c == form.scale).unwrap_or(1) as i32);
+    window.set_scale_index(i32::try_from(form.scale.list_index()).unwrap_or(1));
+    if let ScaleChoice::Percent(value) = form.scale {
+        window.set_print_percent(format!("{value}").into());
+    }
     window.set_arrange_items(ModelRc::new(VecModel::from(
         scanplus_print::ARRANGE
             .iter()
@@ -2639,10 +2642,10 @@ fn print_form(window: &MainWindow, ps: &PrintState) -> PrintForm {
         reverse: window.get_print_reverse(),
         copies: window.get_print_copies().clamp(1, 999),
         collate: window.get_print_collate(),
-        scale: ScaleChoice::all()
-            .get(window.get_scale_index().max(0) as usize)
-            .copied()
-            .unwrap_or(ScaleChoice::Actual),
+        scale: ScaleChoice::from_list(
+            usize::try_from(window.get_scale_index()).unwrap_or(1),
+            &window.get_print_percent(),
+        ),
         per_sheet: scanplus_print::ARRANGE
             .get(window.get_arrange_index().max(0) as usize)
             .copied()
@@ -2782,8 +2785,30 @@ fn printer_chosen(window: &MainWindow, state: &SharedState) {
             .cloned()
             .unwrap_or_default();
         ps.caps = winprint::caps(&name, ps.devmodes.get(&name)).unwrap_or(Caps::A4);
+        show_printer_info(window, &name);
     }
     update_print(window, state);
+}
+
+/// The Status and Type lines of the Print window (ScanIt's own `_printer_changed`).
+fn show_printer_info(window: &MainWindow, printer: &str) {
+    let (status, kind) = if printer.is_empty() {
+        ("No printer installed".to_owned(), String::new())
+    } else {
+        match winprint::printer_info(printer) {
+            Some((bits, kind)) => (
+                crate::printjob::printer_status_label(bits).to_owned(),
+                if kind.is_empty() {
+                    printer.to_owned()
+                } else {
+                    kind
+                },
+            ),
+            None => ("-".to_owned(), printer.to_owned()),
+        }
+    };
+    window.set_printer_status(status.into());
+    window.set_printer_type(kind.into());
 }
 
 /// The printer driver's own settings window (ScanIt's own `_properties`).

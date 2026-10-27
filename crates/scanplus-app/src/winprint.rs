@@ -18,8 +18,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     StretchDIBits,
 };
 use windows_sys::Win32::Graphics::Printing::{
-    ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW,
-    PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_4W,
+    ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, GetPrinterW,
+    OpenPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_2W,
+    PRINTER_INFO_4W,
 };
 use windows_sys::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
@@ -91,6 +92,61 @@ pub fn default_printer() -> Option<String> {
     (ok != 0)
         .then(|| from_wide(&name))
         .filter(|n| !n.is_empty())
+}
+
+/// What the Print window says about a printer: its `Status` bits and its type (the driver's
+/// name, else its comment), from `PRINTER_INFO_2` (Qt's `state()` and `makeAndModel()`).
+pub fn printer_info(printer: &str) -> Option<(u32, String)> {
+    let name = wide(printer);
+    let mut handle = PRINTER_HANDLE::default();
+    // SAFETY: `name` is a terminated string and `handle` is written by the call.
+    if unsafe { OpenPrinterW(name.as_ptr(), &raw mut handle, null()) } == 0 {
+        return None;
+    }
+    let info = printer_info_open(handle);
+    // SAFETY: the handle was opened above and is closed once.
+    unsafe { ClosePrinter(handle) };
+    info
+}
+
+fn printer_info_open(handle: PRINTER_HANDLE) -> Option<(u32, String)> {
+    let mut needed = 0u32;
+    // SAFETY: the first call only asks how many bytes the answer takes.
+    unsafe { GetPrinterW(handle, 2, null_mut(), 0, &raw mut needed) };
+    if needed == 0 {
+        return None;
+    }
+    // 8-byte units, so the `PRINTER_INFO_2W` the call writes is aligned
+    let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+    let bytes = u32::try_from(buffer.len() * 8).ok()?;
+    // SAFETY: the buffer is `bytes` long and lives past the call.
+    let ok = unsafe {
+        GetPrinterW(
+            handle,
+            2,
+            buffer.as_mut_ptr().cast(),
+            bytes,
+            &raw mut needed,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let info = buffer.as_ptr().cast::<PRINTER_INFO_2W>();
+    // SAFETY: the call wrote one structure at the start of the buffer, and the strings it
+    // points to are inside it.
+    let (status, driver, comment) = unsafe {
+        (
+            (*info).Status,
+            text_at((*info).pDriverName),
+            text_at((*info).pComment),
+        )
+    };
+    let kind = driver
+        .filter(|t| !t.is_empty())
+        .or(comment.filter(|t| !t.is_empty()))
+        .unwrap_or_default();
+    Some((status, kind))
 }
 
 /// The driver's own settings window (paper, orientation, duplex, colour, tray…), starting

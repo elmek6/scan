@@ -939,6 +939,8 @@ export component MainWindow inherits Window {
     in property <bool> print-visible;
     in property <[string]> printer-items;
     in-out property <int> printer-index;
+    in property <string> printer-status;
+    in property <string> printer-type;
     callback printer-chosen();
     callback printer-properties();
     in property <string> print-all-label;
@@ -955,6 +957,8 @@ export component MainWindow inherits Window {
     in-out property <bool> print-collate: true;
     in property <[string]> scale-items;
     in-out property <int> scale-index;
+    // the last line of the scale list is "Custom percentage": the percentage is typed beside it
+    in-out property <string> print-percent: "100";
     in property <[string]> arrange-items;
     in-out property <int> arrange-index;
     in property <[string]> rotate-items;
@@ -2852,6 +2856,25 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+
+                    for line in [
+                        { label: "Status:", value: root.printer-status },
+                        { label: "Type:", value: root.printer-type },
+                    ]: HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: line.label;
+                            min-width: 50px;
+                            color: Colors.text;
+                        }
+
+                        Text {
+                            text: line.value;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            color: Colors.text;
+                        }
+                    }
                 }
 
                 HorizontalLayout {
@@ -2985,12 +3008,33 @@ export component MainWindow inherits Window {
                                     color: Colors.text;
                                 }
 
-                                if row.kind == 0: ComboBox {
+                                if row.kind == 0: HorizontalLayout {
                                     horizontal-stretch: 1;
-                                    model: root.scale-items;
-                                    current-index <=> root.scale-index;
-                                    selected(_) => {
-                                        root.print-changed();
+                                    spacing: 6px;
+                                    ComboBox {
+                                        horizontal-stretch: 1;
+                                        model: root.scale-items;
+                                        current-index <=> root.scale-index;
+                                        selected(_) => {
+                                            root.print-changed();
+                                        }
+                                    }
+
+                                    if root.scale-index == root.scale-items.length - 1: HorizontalLayout {
+                                        spacing: 4px;
+                                        LineEdit {
+                                            width: 60px;
+                                            text <=> root.print-percent;
+                                            edited(_) => {
+                                                root.print-changed();
+                                            }
+                                        }
+
+                                        Text {
+                                            text: "%";
+                                            vertical-alignment: center;
+                                            color: Colors.text;
+                                        }
                                     }
                                 }
                                 if row.kind == 1: ComboBox {
