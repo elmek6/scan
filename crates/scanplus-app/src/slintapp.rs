@@ -2411,6 +2411,8 @@ struct PrintState {
     sheet: usize,
     /// Pictures made for the sheet preview, by page, size and rulers.
     previews: HashMap<(usize, u32, u32, bool), Picture>,
+    /// Where the dragged scan's top-left corner was on the paper when the drag began (pt).
+    drag_from: Option<(f64, f64)>,
 }
 
 /// A card's finished picture for printing: a scan with or without its rulers, a whole bed with
@@ -2609,6 +2611,7 @@ fn open_print(window: &MainWindow, state: &SharedState, only: Option<CardKey>) {
         caps,
         sheet: 0,
         previews: HashMap::new(),
+        drag_from: None,
     });
     window.set_print_visible(true);
     update_print(window, state);
@@ -2811,6 +2814,48 @@ fn show_printer_info(window: &MainWindow, printer: &str) {
     window.set_printer_type(kind.into());
 }
 
+/// A drag on the sheet preview began: it moves the first scan of the shown sheet.
+fn print_drag_start(window: &MainWindow, state: &SharedState) {
+    let mut st = lock(state);
+    let Some(ps) = st.print.as_mut() else {
+        return;
+    };
+    let form = print_form(window, ps);
+    let (sheets, _) = form.sheets(&ps.pages, ps.current, &ps.ticked, ps.caps.printable);
+    ps.drag_from = sheets
+        .get(ps.sheet)
+        .and_then(|sh| sh.placements.first())
+        .map(|pl| (pl.rect.0, pl.rect.1));
+}
+
+/// The mouse went `(dx, dy)` preview pixels since the drag began: the scan's position follows,
+/// never left of or above the paper (ScanIt's own `_dragged`).
+fn print_drag(window: &MainWindow, state: &SharedState, dx: f32, dy: f32) {
+    let position = {
+        let st = lock(state);
+        let Some(ps) = st.print.as_ref() else {
+            return;
+        };
+        let Some((x, y)) = ps.drag_from else {
+            return;
+        };
+        let (pw, ph) = ps.caps.paper;
+        let s =
+            ((PREVIEW.0 - 2.0 * PREVIEW_MARGIN) / pw).min((PREVIEW.1 - 2.0 * PREVIEW_MARGIN) / ph);
+        if !(s.is_finite() && s > 0.0 && dx.is_finite() && dy.is_finite()) {
+            return;
+        }
+        let k = scanplus_core::model::MM_PER_INCH / 72.0;
+        (
+            ((x + f64::from(dx) / s) * k).max(0.0),
+            ((y + f64::from(dy) / s) * k).max(0.0),
+        )
+    };
+    window.set_print_pos_x(format!("{:.1}", position.0).into());
+    window.set_print_pos_y(format!("{:.1}", position.1).into());
+    update_print(window, state);
+}
+
 /// The printer driver's own settings window (ScanIt's own `_properties`).
 fn printer_properties(window: &MainWindow, state: &SharedState) {
     let (name, before) = {
@@ -2875,6 +2920,13 @@ fn print_done(window: &MainWindow, state: &SharedState, ok: bool) {
     if !ok {
         return;
     }
+    if printing() {
+        say(
+            window,
+            "Still printing: wait for it to end, or press Esc to stop it.",
+        );
+        return;
+    }
     let form = print_form(window, &ps);
     form.keep(&mut lock(state).store);
     let (sheets, _) = form.sheets(&ps.pages, ps.current, &ps.ticked, ps.caps.printable);
@@ -2888,52 +2940,138 @@ fn print_done(window: &MainWindow, state: &SharedState, ok: bool) {
         return;
     };
     let mode = ps.devmodes.get(&form.printer);
-    let mut job = match winprint::Job::start(&form.printer, mode, &title, None) {
+    let job = match winprint::Job::start(&form.printer, mode, &title, None) {
         Ok(job) => job,
         Err(message) => {
             ask(window, &message, Ask::Ok);
             return;
         }
     };
-    let device_dpi = job.caps().dpi.0;
-    let mut last: Option<((usize, u32, u32), Raster)> = None;
-    let mut done = 0usize;
-    for sheet in &sheets {
-        if let Err(message) = job.begin_sheet() {
-            job.abort();
-            ask(window, &message, Ask::Ok);
-            return;
-        }
-        for pl in &sheet.placements {
-            let Some(page) = ps.pages.get(pl.page) else {
-                continue;
-            };
-            let (w, h) = scanplus_print::print_pixels(*pl, page.pixels, device_dpi);
-            let key = (pl.page, w, h);
-            let raster = match last.take() {
-                Some((k, r)) if k == key => r,
-                _ => {
-                    let picture = {
-                        let st = lock(state);
-                        print_picture(window, &st, page.key, form.rulers, false)
-                    };
-                    let Some(picture) = picture else {
-                        continue;
-                    };
-                    Raster::of(&sized(picture, w, h))
+    let run = PrintRun {
+        job,
+        sheets,
+        pages: ps.pages,
+        rulers: form.rulers,
+        printer: form.printer,
+        next: 0,
+        last: None,
+    };
+    PRINT_RUN.with(|cell| *cell.borrow_mut() = Some(run));
+    window.set_progress_visible(true);
+    window.set_progress_fraction(0.0);
+    let weak = window.as_weak();
+    let state = Arc::clone(state);
+    PRINT_TIMER.with(|timer| {
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(15),
+            move || {
+                if let Some(window) = weak.upgrade() {
+                    print_step(&window, &state);
                 }
-            };
-            job.draw(&raster.clone().rotated(pl.rotation), pl.rect);
-            last = Some((key, raster));
-        }
-        job.end_sheet();
-        done += 1;
+            },
+        );
+    });
+}
+
+/// A print job under way: one sheet goes to the printer a tick, so the window keeps answering
+/// and Escape can stop it (PDF Touch+'s own `PrintRun`). It holds the printer's device
+/// context, so it stays on the window's thread.
+struct PrintRun {
+    job: winprint::Job,
+    sheets: Vec<scanplus_print::Sheet>,
+    pages: Vec<PrintPage>,
+    rulers: bool,
+    printer: String,
+    /// The sheet sent next.
+    next: usize,
+    /// The last picture made, by page and size: the copies of a scan reuse it.
+    last: Option<((usize, u32, u32), Raster)>,
+}
+
+thread_local! {
+    /// The print job under way.
+    static PRINT_RUN: RefCell<Option<PrintRun>> = const { RefCell::new(None) };
+    /// Sends the next sheet of [`PRINT_RUN`].
+    static PRINT_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// Is a print job under way?
+fn printing() -> bool {
+    PRINT_RUN.with(|cell| cell.borrow().is_some())
+}
+
+/// Sends the next sheet; after the last one, ends the job.
+fn print_step(window: &MainWindow, state: &SharedState) {
+    let Some(mut run) = PRINT_RUN.with(|cell| cell.borrow_mut().take()) else {
+        PRINT_TIMER.with(slint::Timer::stop);
+        return;
+    };
+    let Some(sheet) = run.sheets.get(run.next).cloned() else {
+        print_ended(window);
+        let (done, printer) = (run.next, run.printer.clone());
+        run.job.finish();
+        say(window, &format!("{done} sheet(s) sent to {printer}."));
+        return;
+    };
+    if let Err(message) = run.job.begin_sheet() {
+        print_ended(window);
+        run.job.abort();
+        ask(window, &message, Ask::Ok);
+        return;
     }
-    job.finish();
-    say(
-        window,
-        &format!("{done} sheet(s) sent to {}.", form.printer),
+    let device_dpi = run.job.caps().dpi.0;
+    for pl in &sheet.placements {
+        let Some(page) = run.pages.get(pl.page) else {
+            continue;
+        };
+        let (w, h) = scanplus_print::print_pixels(*pl, page.pixels, device_dpi);
+        let key = (pl.page, w, h);
+        let raster = match run.last.take() {
+            Some((k, r)) if k == key => r,
+            _ => {
+                let picture = {
+                    let st = lock(state);
+                    print_picture(window, &st, page.key, run.rulers, false)
+                };
+                let Some(picture) = picture else {
+                    continue;
+                };
+                Raster::of(&sized(picture, w, h))
+            }
+        };
+        run.job.draw(&raster.clone().rotated(pl.rotation), pl.rect);
+        run.last = Some((key, raster));
+    }
+    run.job.end_sheet();
+    run.next += 1;
+    let total = run.sheets.len().max(1);
+    window.set_progress_fraction(run.next as f32 / total as f32);
+    window.set_status_text(
+        format!(
+            "Printing sheet {} of {total} to {}...  (Esc stops)",
+            run.next, run.printer
+        )
+        .into(),
     );
+    PRINT_RUN.with(|cell| *cell.borrow_mut() = Some(run));
+}
+
+/// Escape while printing: what was sent stays sent, the rest is thrown away.
+fn print_cancel(window: &MainWindow) {
+    let Some(run) = PRINT_RUN.with(|cell| cell.borrow_mut().take()) else {
+        return;
+    };
+    print_ended(window);
+    let done = run.next;
+    run.job.abort();
+    say(window, &format!("Printing stopped after {done} sheet(s)."));
+}
+
+/// The ticks stop and the progress bar goes.
+fn print_ended(window: &MainWindow) {
+    PRINT_TIMER.with(slint::Timer::stop);
+    window.set_progress_visible(false);
 }
 
 // ------------------------------------------------------------------ the keyboard
@@ -2960,6 +3098,10 @@ fn shortcut(window: &MainWindow, state: &SharedState, text: &str, mods: Mods) ->
             print_done(window, state, false);
         }
         return escape;
+    }
+    if escape && printing() {
+        print_cancel(window);
+        return true;
     }
     if window.get_save_visible() && escape {
         close_save_page(window, state);
@@ -4021,6 +4163,12 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
 
     // ------------------------------------------------------- printing
     on!(window, state, on_print_changed, |w, s| update_print(&w, s));
+    on!(window, state, on_print_drag_start, |w, s| print_drag_start(
+        &w, s
+    ));
+    on!(window, state, on_print_drag, |w, s, dx, dy| print_drag(
+        &w, s, dx, dy
+    ));
     on!(window, state, on_printer_chosen, |w, s| printer_chosen(
         &w, s
     ));

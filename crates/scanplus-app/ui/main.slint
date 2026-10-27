@@ -981,6 +981,9 @@ export component MainWindow inherits Window {
     in property <float> area-w;
     in property <float> area-h;
     in property <[PreviewItem]> preview-items;
+    // dragging the scan on the sheet: where it started, then how far the mouse went (px)
+    callback print-drag-start();
+    callback print-drag(float, float);
     in property <string> paper-w-label;
     in property <string> paper-h-label;
     in property <string> sheet-label;
@@ -3202,6 +3205,27 @@ export component MainWindow inherits Window {
                                         height: parent.height;
                                         source: item.picture;
                                         image-fit: fill;
+                                    }
+
+                                    // without Auto-Center the scan is dragged on the paper
+                                    // (ScanIt's own `pageDragged`)
+                                    TouchArea {
+                                        enabled: !root.print-auto-center;
+                                        mouse-cursor: self.enabled ? MouseCursor.move : MouseCursor.default;
+                                        property <length> from-x;
+                                        property <length> from-y;
+                                        pointer-event(event) => {
+                                            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                                self.from-x = self.absolute-position.x + self.mouse-x;
+                                                self.from-y = self.absolute-position.y + self.mouse-y;
+                                                root.print-drag-start();
+                                            }
+                                        }
+                                        moved => {
+                                            if self.pressed {
+                                                root.print-drag((self.absolute-position.x + self.mouse-x - self.from-x) / 1px, (self.absolute-position.y + self.mouse-y - self.from-y) / 1px);
+                                            }
+                                        }
                                     }
                                 }
                             }
