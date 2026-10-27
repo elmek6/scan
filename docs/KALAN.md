@@ -27,7 +27,9 @@ Not: Python'un demo sayfası ham hâliyle "yüzü ters" (fotoğraf üstte, metin
 Kalan (denenmedi):
 - [ ] Save sayfasında 6'dan çok dosyalı liste: klasör kullanıcının gerçek resim klasörü
       (dosya adları kişisel) — denemek için Settings'te klasörü scratchpad'e çevir.
-- [ ] Add Pictures dpi (Pillow ile kodla üretilen 150/600 dpi dosyalar; dosya penceresi rfd).
+- [ ] Add Pictures dpi (Pillow ile üretilen 150 png / 600 jpg / 600 tif: Python 150, 600, 600 okur).
+      `pencere.ps1` menüyü ve dosya penceresini süremiyor (menü ayrı yerel pencere; tıklama ana
+      pencereye gidiyor): elle ya da kullanıcıyla denenmeli.
 - [ ] Kart sürüklemede listenin kenarında kayma (liste kısa kaldı).
 - [ ] Orta tuş / Ctrl+sol ile kaydırma, Hold aracı.
 
