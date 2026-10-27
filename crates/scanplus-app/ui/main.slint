@@ -72,6 +72,17 @@ export struct MenuSlot {
     icon: image,
 }
 
+/// The label above the middle of a ruler on the shown scan: its ends as parts of the picture's
+/// width and height (0..1), and whether it is the chosen one (its length then, blue).
+export struct RulerTag {
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    text: string,
+    chosen: bool,
+}
+
 export enum ToolKind { button, separator }
 
 /// One line of the Prescan bar's resolution menu (`scan::DpiMenuLine`): a disabled bold header,
@@ -536,6 +547,9 @@ component Card inherits Rectangle {
 component MenuLines inherits Rectangle {
     in property <[MenuSlot]> items;
     callback picked(int);
+    // the line the mouse is on, -1 when it left the lines (the angle menu shows the turned picture)
+    callback hovered(int);
+    property <int> hovered-line: -1;
     background: Colors.panel;
     border-color: Colors.button-edge;
     border-width: 1px;
@@ -564,6 +578,17 @@ component MenuLines inherits Rectangle {
                 enabled: line.enabled;
                 clicked => {
                     root.picked(index);
+                }
+                // leaving one line for the next may come after entering it: only the line
+                // entered last says the mouse left
+                changed has-hover => {
+                    if self.has-hover {
+                        root.hovered-line = index;
+                        root.hovered(index);
+                    } else if root.hovered-line == index {
+                        root.hovered-line = -1;
+                        root.hovered(-1);
+                    }
                 }
             }
         }
@@ -877,6 +902,7 @@ export component MainWindow inherits Window {
     // a menu Rust fills and opens (a tool's arrow, the angles of a drawn line)
     in property <[MenuSlot]> rust-menu-items;
     callback rust-menu-picked(int);
+    callback rust-menu-hovered(int);
     public function open-menu(x: length, y: length) {
         root.popup-x = x;
         root.popup-y = y;
@@ -979,6 +1005,7 @@ export component MainWindow inherits Window {
     out property <float> view-scale: viewport.scale;
     in property <string> view-placeholder: "Press Prescan to scan the whole bed, then draw the crop box.";
     in property <image> view-image;
+    in property <[RulerTag]> ruler-tags;
     in property <bool> has-image;
     in property <float> picture-w: 1;
     in property <float> picture-h: 1;
@@ -1449,6 +1476,9 @@ export component MainWindow inherits Window {
                         rust-popup.close();
                         root.rust-menu-picked(which);
                     }
+                    hovered(which) => {
+                        root.rust-menu-hovered(which);
+                    }
                 }
             }
 
@@ -1895,6 +1925,26 @@ export component MainWindow inherits Window {
                                         image-fit: ImageFit.fill;
                                     }
 
+                                    // the rulers' labels: the chosen one's length, the others' kind
+                                    // when they are longer than 60 px on the screen (ScanIt's `_tag`)
+                                    for tag in root.ruler-tags: Rectangle {
+                                        property <length> mid-x: (tag.x1 + tag.x2) / 2 * parent.width;
+                                        property <length> mid-y: (tag.y1 + tag.y2) / 2 * parent.height;
+                                        property <float> screen-length: sqrt(Math.pow((tag.x2 - tag.x1) * viewport.disp-w, 2) + Math.pow((tag.y2 - tag.y1) * viewport.disp-h, 2));
+                                        visible: tag.chosen || self.screen-length > 60;
+                                        x: self.mid-x - self.width / 2;
+                                        y: self.mid-y - 26px;
+                                        width: tag-text.preferred-width + 10px;
+                                        height: 18px;
+                                        background: tag.chosen ? #0078d7 : #5a503c;
+                                        tag-text := Text {
+                                            text: tag.text;
+                                            color: white;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
                                     // under the tools: the wheel, the middle button and a double click work
                                     // whichever tool is on
                                     TouchArea {
@@ -2033,7 +2083,10 @@ export component MainWindow inherits Window {
                                             double-clicked => {
                                                 viewport.fit();
                                             }
+                                            // Shift as the mouse moves keeps a ruler level (ScanIt looks at it on each move)
+                                            property <bool> shift-held;
                                             pointer-event(event) => {
+                                                self.shift-held = event.modifiers.shift;
                                                 if viewport.pan-event(event, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y) {
                                                     return;
                                                 }
@@ -2047,7 +2100,7 @@ export component MainWindow inherits Window {
                                             }
                                             moved => {
                                                 if self.pressed && !viewport.panning {
-                                                    root.view-move(self.mouse-x / holder.width, self.mouse-y / holder.height, false);
+                                                    root.view-move(self.mouse-x / holder.width, self.mouse-y / holder.height, self.shift-held);
                                                 }
                                             }
                                         }

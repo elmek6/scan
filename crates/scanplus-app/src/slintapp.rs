@@ -14,7 +14,7 @@ use scanplus_core::model::{
 };
 use scanplus_core::output::{FileType, TiffCompression, free_path};
 use scanplus_core::process::{Adjustments, CLOCKWISE, ColorBalance, Rotation, Sharpen, oriented};
-use scanplus_core::process::{normal_angle, turn_to};
+use scanplus_core::process::{angled_size, normal_angle, reangled, turn_to};
 use scanplus_core::rulers::{Ruler, RulerKind, Turn};
 use scanplus_core::session::{ScanSettings, estimated_size, stamp_name};
 use scanplus_device::{Backend, DemoBackend, ScanError, ScanProgress, Scanner};
@@ -48,7 +48,7 @@ use crate::session::{
 use crate::store::Store;
 use crate::sysclip;
 use crate::toolbar;
-use crate::ui::{self, CardItem, Icons, MainWindow, MenuSlot, ToolItem, ToolKind};
+use crate::ui::{self, CardItem, Icons, MainWindow, MenuSlot, RulerTag, ToolItem, ToolKind};
 use crate::winprint::{self, Caps};
 
 const FOLDER: &str = "Scan+";
@@ -190,7 +190,7 @@ struct AppState {
     view_scale: f64,
     /// The mouse on the shown scan.
     gestures: Gestures,
-    /// Shift was held when the button went down.
+    /// Shift was held as the mouse last moved (or when the button went down).
     shift: bool,
     /// The next line drawn is for Resize Picture to Ruler.
     resize_line: bool,
@@ -200,6 +200,8 @@ struct AppState {
     ruler_percent: f64,
     /// The lines of the menu Rust opened last.
     rust_menu: Vec<MenuCommand>,
+    /// The view shows the scan turned as a line of the angle menu would turn it, not as it is.
+    angle_shown: bool,
     /// The number question open now.
     number: Option<NumberAsk>,
 }
@@ -1004,6 +1006,7 @@ fn show_view(window: &MainWindow, state: &SharedState) {
         st.resize_line = false;
     }
     st.view_base = None;
+    window.set_ruler_tags(ModelRc::default());
     match &sig {
         ViewSig::Scan(..) => {
             let Some(scan) = st.session.shown() else {
@@ -1066,7 +1069,8 @@ fn show_view(window: &MainWindow, state: &SharedState) {
 /// The shown scan with its rulers (as they are being dragged), the chosen one's end points
 /// and a line being drawn laid over it; the chosen ruler's length in the status bar.
 fn draw_overlay(window: &MainWindow, state: &SharedState) {
-    let st = lock(state);
+    let mut st = lock(state);
+    st.angle_shown = false;
     let (Some(scan), Some(base)) = (st.session.shown(), st.view_base.clone()) else {
         return;
     };
@@ -1088,14 +1092,34 @@ fn draw_overlay(window: &MainWindow, state: &SharedState) {
         st.view_scale
     };
     let picture = scanplus_raster::draw_marks(&picture, &marks, scale);
-    let chosen = st.gestures.chosen.and_then(|i| own.get(i)).copied();
     let line = st.gestures.line;
     let dpi = scan.dpi;
+    let (bw, bh) = (f64::from(base.width.max(1)), f64::from(base.height.max(1)));
+    let tags: Vec<RulerTag> = rulers
+        .iter()
+        .zip(own.iter())
+        .enumerate()
+        .map(|(i, (shown, r))| {
+            let chosen = st.gestures.chosen == Some(i);
+            RulerTag {
+                x1: (shown.x1 / bw) as f32,
+                y1: (shown.y1 / bh) as f32,
+                x2: (shown.x2 / bw) as f32,
+                y2: (shown.y2 / bh) as f32,
+                text: if chosen {
+                    format!("{:.1} mm  \u{b7}  {}", r.length_mm(dpi), r.label())
+                } else {
+                    r.label()
+                }
+                .into(),
+                chosen,
+            }
+        })
+        .collect();
     drop(st);
     show_picture(window, &picture);
-    if let Some(r) = chosen {
-        window.set_status_text(format!("{:.1} mm  \u{b7}  {}", r.length_mm(dpi), r.label()).into());
-    } else if let Some(line) = line {
+    window.set_ruler_tags(ModelRc::new(VecModel::from(tags)));
+    if let Some(line) = line {
         window.set_status_text(
             format!(
                 "{:.1} mm, pointing at {:.1}\u{b0}",
@@ -1166,7 +1190,7 @@ fn view_press(window: &MainWindow, state: &SharedState, fx: f32, fy: f32, shift:
     draw_overlay(window, state);
 }
 
-fn view_move(window: &MainWindow, state: &SharedState, fx: f32, fy: f32) {
+fn view_move(window: &MainWindow, state: &SharedState, fx: f32, fy: f32, shift: bool) {
     {
         let mut st = lock(state);
         if !st.gestures.dragging() {
@@ -1175,7 +1199,8 @@ fn view_move(window: &MainWindow, state: &SharedState, fx: f32, fy: f32) {
         let Some((p, _)) = view_point(&st, fx, fy) else {
             return;
         };
-        let level = st.shift;
+        st.shift = shift;
+        let level = shift;
         st.gestures.moved(p, level);
     }
     draw_overlay(window, state);
@@ -1363,8 +1388,72 @@ fn tool_menu(window: &MainWindow, state: &SharedState, index: i32, at: (f32, f32
     open_menu(window, state, lines, at);
 }
 
+/// The mouse is on line `index` of the menu Rust opened (-1: on none). On an angle of the
+/// angle menu the scan is shown turned to it; elsewhere as it is (ScanIt's own `on_angle_line`).
+fn rust_menu_hovered(window: &MainWindow, state: &SharedState, index: i32) {
+    let angle = {
+        let st = lock(state);
+        let command = usize::try_from(index)
+            .ok()
+            .and_then(|i| st.rust_menu.get(i))
+            .copied();
+        let now = st.session.shown().map(|s| s.settings.adjust.angle);
+        match (command, now, st.gestures.line) {
+            (Some(MenuCommand::PointAt(target)), Some(now), Some(line)) => {
+                Some(normal_angle(now + turn_to(line.angle(), target)))
+            }
+            _ => None,
+        }
+    };
+    match angle {
+        Some(angle) => show_angled(window, state, angle),
+        None => unshow_angled(window, state),
+    }
+}
+
+/// Shows the shown scan turned by `angle` in all, with its rulers and the drawn line, without
+/// keeping it (ScanIt's own `_show_angled`).
+fn show_angled(window: &MainWindow, state: &SharedState, angle: f64) {
+    let picture = {
+        let mut st = lock(state);
+        let Some(scan) = st.session.shown() else {
+            return;
+        };
+        let (w, h) = scan.straight_size();
+        let map = reangled(w, h, scan.settings.adjust.angle, angle);
+        let base = scanplus_raster::apply(&scan.small, &Adjustments { angle, ..scan.adjust() });
+        let (fw, fh) = angled_size(w, h, angle);
+        let k = f64::from(base.width.max(base.height)) / f64::from(fw.max(fh).max(1));
+        let rulers: Vec<Ruler> = scan
+            .rulers
+            .iter()
+            .map(|r| r.mapped(&map).scaled(k))
+            .collect();
+        let marks: Vec<Mark> = st
+            .gestures
+            .line
+            .map(|line| Mark::Line(line.mapped(&map).scaled(k)))
+            .into_iter()
+            .collect();
+        let picture = scanplus_raster::burn_rulers(&base, &rulers, scan.dpi * k);
+        let picture = scanplus_raster::draw_marks(&picture, &marks, st.view_scale);
+        st.angle_shown = true;
+        picture
+    };
+    show_picture(window, &picture);
+    // the labels would sit where the rulers were before the turn
+    window.set_ruler_tags(ModelRc::default());
+}
+
+/// The scan as it is again, after [`show_angled`].
+fn unshow_angled(window: &MainWindow, state: &SharedState) {
+    if lock(state).angle_shown {
+        draw_overlay(window, state);
+    }
+}
+
 /// A line was drawn on the shown scan: a menu of angles for it (ScanIt's own `on_angle_line`;
-/// the turned picture is not shown while pointing at a line, `ASAMALAR.md` > Açık kalemler).
+/// pointing at an angle shows the turned picture, [`rust_menu_hovered`]).
 fn angle_menu(window: &MainWindow, state: &SharedState, line: Ruler, at: (f32, f32)) {
     let mut lines = vec![(
         format!("The line points at {:.1}\u{b0}", line.angle()),
@@ -1384,6 +1473,7 @@ fn angle_menu(window: &MainWindow, state: &SharedState, line: Ruler, at: (f32, f
 
 /// A line of the menu Rust opened was chosen.
 fn rust_menu_picked(window: &MainWindow, state: &SharedState, index: i32) {
+    unshow_angled(window, state);
     let command = lock(state)
         .rust_menu
         .get(usize::try_from(index).unwrap_or(usize::MAX))
@@ -3385,6 +3475,7 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         new_ruler: default_ruler(ruler_percent),
         ruler_percent,
         rust_menu: Vec::new(),
+        angle_shown: false,
         number: None,
     }));
 
@@ -3946,6 +4037,15 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
     {
         let weak = window.as_weak();
         let state = Arc::clone(&state);
+        window.on_rust_menu_hovered(move |index| {
+            if let Some(window) = weak.upgrade() {
+                rust_menu_hovered(&window, &state, index);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = Arc::clone(&state);
         window.on_number_done(move |ok| {
             if let Some(window) = weak.upgrade() {
                 number_done(&window, &state, ok);
@@ -3964,9 +4064,9 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
     {
         let weak = window.as_weak();
         let state = Arc::clone(&state);
-        window.on_view_move(move |fx, fy, _shift| {
+        window.on_view_move(move |fx, fy, shift| {
             if let Some(window) = weak.upgrade() {
-                view_move(&window, &state, fx, fy);
+                view_move(&window, &state, fx, fy, shift);
             }
         });
     }

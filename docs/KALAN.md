@@ -52,15 +52,7 @@ Commit `de4bb2e` ve B5 liste commit'iyle gelenler, `--demo` ile:
 - [ ] Save sayfası: 6'dan çok dosyada liste 6 satır yüksekliğinde ve kaydırılabiliyor.
 Bulunan hataları düzelt, `ASAMALAR.md`'deki ilgili satırları güncelle, commit.
 
-## 5. B4: açı menüsünde önizleme + cetvel uzunluğu — %8
-
-- [ ] Straighten çizgisinden sonra açılan menüde (`slintapp.rs` `angle_menu`, `rust-popup`,
-      `MenuLines`) bir açının üstüne gelince dönmüş resim gösterilsin, menü kapanınca (seçilmeden)
-      eski haline dönsün. Python: `main_window.py` `on_angle_line` / `_show_angled`.
-      `MenuLines`'a `hovered(int)` geri çağrısı eklenmeli (`line-area.has-hover` değişince).
-- [ ] Seçili cetvelin uzunluğu durum çubuğu yerine cetvelin üstünde yazsın (Python `preview.py`
-      ScanPane cetvel çizimi).
-- [ ] Shift ile yataylama: Python basılı tutma anına değil hareket anındaki Shift'e bakıyor mu, kontrol et.
+## 5. B4: açı menüsünde önizleme + cetvel uzunluğu — kod bitti (2026-10-27), pencerede denenecek
 
 ## 7. B6: Print penceresi — %17
 

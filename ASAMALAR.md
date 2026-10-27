@@ -48,10 +48,8 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   WIA COM) henüz yok: gerçek donanımla sınanamadan yazmak riskli bulundu. Python
   karşılığı: `core/usbscan.py`, `core/wia.py`.
 - **B4 kısıtlamaları:** cetveller Qt yerine kendi küçük çizicimizle yakılıyor (aynı yer,
-  boyut ve renk; cm rakamları yedi parçalı, bayt Python'unkiyle aynı değil); düzleştirme
-  menüsünde bir açının üstüne gelince dönmüş resim önceden gösterilmiyor; seçili cetvelin
-  uzunluğu cetvelin üstünde değil durum çubuğunda yazıyor; Shift ile yataylama yalnızca
-  basılırken tutulan Shift'e bakıyor.
+  boyut ve renk; cm rakamları yedi parçalı, bayt Python'unkiyle aynı değil); açı menüsü bir
+  açının üstündeyken Esc ile kapatılırsa dönmüş görüntü bir sonraki çizime kadar kalır.
 - **B5 kısıtlamaları:** kart menüsünün Save...'ı ScanIt'teki gibi ayrı pencerede değil, ortadaki
   Save sayfasında açılır; dosya listesinin "The files written to the folder" ipucu yok.
 - **B6 kısıtlamaları:** Print penceresinde yazıcının durumu/türü satırları yok; ölçek listesine
