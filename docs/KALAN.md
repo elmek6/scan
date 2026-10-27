@@ -6,7 +6,7 @@ sonra görsel + işlev testini toplu yap** (ekran görüntüsü gerekiyorsa plan
 Her parça bitince `Derle.bat` + yerel commit. Derle.bat sonunda programı açar: **pencereyi kapat.**
 
 Ağırlıklar kabaca (toplam 100). Biten: 1-6 ve 8; 0. maddenin büyük kısmı (2026-10-27).
-Sıradaki: 7 (Print penceresi, PDF Touch+'tan).
+7 de kod olarak bitti; kalan: 0'ın küçük kalemleri, gerçek yazıcıyla basma denemesi.
 
 ## 0. Toplu görsel + işlev testi — büyük kısmı yapıldı (2026-10-27)
 
@@ -38,13 +38,13 @@ Bulgular (küçük, düzeltilmedi):
 
 ## 5. B4: açı menüsünde önizleme + cetvel uzunluğu — bitti, pencerede denendi (2026-10-27)
 
-## 7. B6: Print penceresi — %17
+## 7. B6: Print penceresi — kod bitti (2026-10-27)
 
-PDF Touch+ karşılıkları `docs/pdftouch-notlari.md` tablosunda.
-- [ ] Ölçek kutusuna elle yüzde (ScanIt `print_dialog.py` s. ~335: "137" + Enter/Tab).
-- [ ] Önizlemede taramayı fareyle sürükleyerek konumlama (X/Y kutuları zaten var).
-- [ ] Yazıcının durum/tür/yer satırları (`GetPrinterW` seviye 2).
-- [ ] Basma iş parçacığı dışında ya da sayfa sayfa zamanlayıcıyla; ilerleme penceresi ve iptal.
+Pencerede `--demo` ile denendi: Status/Type satırları, "Custom percentage" + yazılan yüzde,
+Auto-Center kapalıyken önizlemede sürükleme (X/Y mm doğru). **Denenmedi:** gerçek basma ve
+basarken ilerleme/Esc (Microsoft Print to PDF kaydetme penceresi açıyor) — kullanıcı bir yazıcıyla
+denemeli. PDF Touch+'ın Print penceresi değişirse (orada üzerinde çalışılıyor) ayrı ilerleme
+penceresi ve önizleme yenilikleri oradan alınabilir.
 
 ## 8. ScanIt kayıt defteri `adjust\` / `print\` devralma — bitti (2026-10-27)
 

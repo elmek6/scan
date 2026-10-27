@@ -2,9 +2,10 @@
 
 Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-27.
 
-**Sıradaki iş:** `docs/KALAN.md` madde 7 (Print penceresi; PDF Touch+'tan alınacak, orada
-üzerinde çalışılıyor). Pencere testi `tools/pencere.ps1` ile yapılıyor; 0. maddenin kalanları
-KALAN'da. USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
+**Sıradaki iş:** `docs/KALAN.md` (0. maddenin kalanları; Print'te gerçek basma denemesi
+kullanıcıda). Print penceresi PDF Touch+'ta üzerinde çalışılıyor: oradaki yenilikler gelince
+`docs/pdftouch-notlari.md` tablosuyla karşılaştır. Pencere testi `tools/pencere.ps1` ile.
+USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 
 ## Aşamalar
 
@@ -26,6 +27,7 @@ KALAN'da. USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 | ✅ | B2+ pencere ekranın çalışma alanına sığar, konumu/boyutu `settings.txt`'de saklanır | `ff0f546` |
 | ✅ | B2+/B3 ipucu balonu, serbest zoom/kaydırma, kutu ok tuşları + karınca + ortada +, dönmüş önizleme, kart sürükleme — pencerede denendi (Add Pictures dpi, B5 dosya listesi denenmedi) | `de4bb2e` |
 | ✅ | B4+ açı menüsünde dönmüş önizleme, cetvel etiketi cetvelin üstünde; ScanIt `adjust`/`print` ayarları devralınıyor; `tools/pencere.ps1` | `f060e93` |
+| ✅ | B6+ Print: elle yüzde, Status/Type satırları, önizlemede sürükleyerek konum, sayfa sayfa basma + Esc ile durdurma (basma denenmedi) | `cb2ff14` |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 
@@ -51,10 +53,10 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   açının üstündeyken Esc ile kapatılırsa dönmüş görüntü bir sonraki çizime kadar kalır.
 - **B5 kısıtlamaları:** kart menüsünün Save...'ı ScanIt'teki gibi ayrı pencerede değil, ortadaki
   Save sayfasında açılır; dosya listesinin "The files written to the folder" ipucu yok.
-- **B6 kısıtlamaları:** Print penceresinde yazıcının durumu/türü satırları yok; ölçek listesine
-  elle yüzde yazılamıyor (yalnızca listedekiler); önizlemede tarama sürüklenerek
-  konumlanmıyor (X/Y kutuları çalışıyor); basma arayüz iş parçacığında, ilerleme
-  penceresi ve iptal yok.
+- **B6 kısıtlamaları:** elle yüzde ScanIt'teki gibi listeye değil, "Custom percentage" satırının
+  yanındaki kutuya yazılır; basma sayfa sayfa (ilerleme durum çubuğunda, Esc durdurur) ama ayrı
+  ilerleme penceresi yok ve gerçek yazıcıya basarak denenmedi (Microsoft Print to PDF kaydetme
+  penceresi açtığı için otomatik denenemiyor).
 - **Bilevel TIFF Group 4 değil.** `tiff` crate'inin yazıcısında G4 kodlayıcı yok;
   siyah-beyaz TIFF 8-bit gri (0/255) olarak yazılıyor, piksel doğru ama sıkıştırma
   yöntemi Pillow'unkiyle aynı değil.

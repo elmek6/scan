@@ -2814,17 +2814,28 @@ fn show_printer_info(window: &MainWindow, printer: &str) {
     window.set_printer_type(kind.into());
 }
 
-/// A drag on the sheet preview began: it moves the first scan of the shown sheet.
-fn print_drag_start(window: &MainWindow, state: &SharedState) {
+/// A press at `(px, py)` of the sheet preview: on the first scan of the shown sheet, a drag
+/// of it begins.
+fn print_drag_start(window: &MainWindow, state: &SharedState, px: f32, py: f32) {
     let mut st = lock(state);
     let Some(ps) = st.print.as_mut() else {
         return;
     };
     let form = print_form(window, ps);
     let (sheets, _) = form.sheets(&ps.pages, ps.current, &ps.ticked, ps.caps.printable);
+    let (pw, ph) = ps.caps.paper;
+    let s = ((PREVIEW.0 - 2.0 * PREVIEW_MARGIN) / pw).min((PREVIEW.1 - 2.0 * PREVIEW_MARGIN) / ph);
+    let ox = PREVIEW_MARGIN + (PREVIEW.0 - 2.0 * PREVIEW_MARGIN - pw * s) / 2.0;
+    let oy = PREVIEW_MARGIN + (PREVIEW.1 - 2.0 * PREVIEW_MARGIN - ph * s) / 2.0;
+    let (px, py) = (f64::from(px), f64::from(py));
     ps.drag_from = sheets
         .get(ps.sheet)
         .and_then(|sh| sh.placements.first())
+        .filter(|pl| {
+            let (x, y, w, h) = pl.rect;
+            (ox + x * s..=ox + (x + w) * s).contains(&px)
+                && (oy + y * s..=oy + (y + h) * s).contains(&py)
+        })
         .map(|pl| (pl.rect.0, pl.rect.1));
 }
 
@@ -4163,9 +4174,9 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
 
     // ------------------------------------------------------- printing
     on!(window, state, on_print_changed, |w, s| update_print(&w, s));
-    on!(window, state, on_print_drag_start, |w, s| print_drag_start(
-        &w, s
-    ));
+    on!(window, state, on_print_drag_start, |w, s, px, py| {
+        print_drag_start(&w, s, px, py)
+    });
     on!(window, state, on_print_drag, |w, s, dx, dy| print_drag(
         &w, s, dx, dy
     ));
