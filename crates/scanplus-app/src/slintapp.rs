@@ -1421,7 +1421,13 @@ fn show_angled(window: &MainWindow, state: &SharedState, angle: f64) {
         };
         let (w, h) = scan.straight_size();
         let map = reangled(w, h, scan.settings.adjust.angle, angle);
-        let base = scanplus_raster::apply(&scan.small, &Adjustments { angle, ..scan.adjust() });
+        let base = scanplus_raster::apply(
+            &scan.small,
+            &Adjustments {
+                angle,
+                ..scan.adjust()
+            },
+        );
         let (fw, fh) = angled_size(w, h, angle);
         let k = f64::from(base.width.max(base.height)) / f64::from(fw.max(fh).max(1));
         let rulers: Vec<Ruler> = scan
