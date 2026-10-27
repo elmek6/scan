@@ -29,6 +29,7 @@ public static class W {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -47,10 +48,15 @@ $r = New-Object W+RECT
 [void][W]::GetWindowRect($h, [ref]$r)
 
 function Front {
+    if ([W]::GetForegroundWindow() -eq $h) { return }
     # Windows yalnızca son girdiyi alan sürece ön plana geçirmeye izin verir: önce bir Alt bas-bırak.
+    # Pencere zaten öndeyken basılmaz: Alt menü kipini açar ve sonraki tıklamayı yutar.
     [W]::keybd_event(0x12, 0, 0, [IntPtr]::Zero); [W]::keybd_event(0x12, 0, 2, [IntPtr]::Zero)
     [void][W]::SetForegroundWindow($h)
-    Start-Sleep -Milliseconds 120
+    Start-Sleep -Milliseconds 150
+    # Alt'ın açmış olabileceği menü kipini kapat
+    [W]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [W]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 100
 }
 function At([int]$x, [int]$y) { [void][W]::SetCursorPos($r.L + $x, $r.T + $y); Start-Sleep -Milliseconds 40 }
 function Btn([string]$which) {

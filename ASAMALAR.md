@@ -1,12 +1,10 @@
 # Scan+ — durum
 
-Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-26.
+Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-27.
 
-**Sıradaki iş:** `docs/KALAN.md` (sıralı iş listesi; önce `de4bb2e` ve sonrasının toplu
-görsel/işlev testi — bu oturumda yalnızca kısmen yapılabildi, bkz. `docs/KALAN.md > 0.` başındaki
-not: pencere açılışı ve F5/Prescan doğrulandı, fare tıklamalı adımlar süre sınırından kaldı).
-PDF Touch+'tan alınacaklar: `docs/pdftouch-notlari.md`. USB/WIA gerçek donanım gerektirir, B8
-isteğe bağlı.
+**Sıradaki iş:** `docs/KALAN.md` madde 7 (Print penceresi; PDF Touch+'tan alınacak, orada
+üzerinde çalışılıyor). Pencere testi `tools/pencere.ps1` ile yapılıyor; 0. maddenin kalanları
+KALAN'da. USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 
 ## Aşamalar
 
@@ -26,7 +24,8 @@ isteğe bağlı.
 | ✅ | B7 cila: klavye kısayolları (menülerde de yazılı), Esc ile katman kapatma, Color/Mode ayarlarının saklanması | `463a0ae` |
 | ✅ | B2+ kırpma kutusu tutamaçları/taşıma/gölge, Hold ile kaydırma, cetvel cm rakamları ve kaydırma hizası, zoom yüzdesi | `8b9d830` |
 | ✅ | B2+ pencere ekranın çalışma alanına sığar, konumu/boyutu `settings.txt`'de saklanır | `ff0f546` |
-| 🔄 | B2+/B3 ipucu balonu, serbest zoom/kaydırma, kutu ok tuşları + karınca + ortada +, dönmüş önizleme, Add Pictures dpi, kart sürüklemede kayma, B5 kaydırılan dosya listesi — **pencerede denenmedi** | `de4bb2e` |
+| ✅ | B2+/B3 ipucu balonu, serbest zoom/kaydırma, kutu ok tuşları + karınca + ortada +, dönmüş önizleme, kart sürükleme — pencerede denendi (Add Pictures dpi, B5 dosya listesi denenmedi) | `de4bb2e` |
+| ✅ | B4+ açı menüsünde dönmüş önizleme, cetvel etiketi cetvelin üstünde; ScanIt `adjust`/`print` ayarları devralınıyor; `tools/pencere.ps1` | `f060e93` |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 

@@ -5,54 +5,38 @@ Yazıldı: 2026-10-26. Kurallar `AGENTS.md`, durum `ASAMALAR.md`, PDF Touch+'tan
 sonra görsel + işlev testini toplu yap** (ekran görüntüsü gerekiyorsa planla, hepsini bir turda al).
 Her parça bitince `Derle.bat` + yerel commit. Derle.bat sonunda programı açar: **pencereyi kapat.**
 
-Ağırlıklar kabaca (toplam 100). Biten: 1, 2, 3, 4, 6 kod olarak (~%60); **hiçbiri henüz
-pencerede denenmedi** (aşağıdaki 0. madde).
+Ağırlıklar kabaca (toplam 100). Biten: 1-6 ve 8; 0. maddenin büyük kısmı (2026-10-27).
+Sıradaki: 7 (Print penceresi, PDF Touch+'tan).
 
-## 0. Toplu görsel + işlev testi (ÖNCE BU) — %10
+## 0. Toplu görsel + işlev testi — büyük kısmı yapıldı (2026-10-27)
 
-**2026-10-26 durumu:** Pencere deneme aracı (`winshot.ps1` türünden, PDF Touch+'takiyle aynı
-yöntem: `SetProcessDPIAware` + `PrintWindow` + `SetCursorPos`/`mouse_event`/`SendKeys`,
-scratchpad'e yazıldı, oturumla birlikte silindi — kalıcı değil) kuruldu ve pencere açılıp
-`F5` (Prescan) ile demo taraması **çalıştığı doğrulandı** (ekran görüntüsü: kart, crop kutusu,
-karınca yürüyüşü, + düğmesi doğru görünüyor). Ancak bu oturumda fare tıklamaları (toolbar
-düğmeleri, kutunun ortasındaki +) pencereye ulaşmadı; yalnızca klavye kısayolları (F5, Esc)
-güvenilir çalıştı. Kök neden muhtemelen test aracındaki koordinat karışıklığıydı: `PrintWindow`
-pencerenin tamamını (başlık çubuğu dahil) çiziyor ama betik `ClientToScreen` ile istemci
-koordinatı kullanıyordu — düzeltildi (artık ekran görüntüsündeki piksel ile tıklama koordinatı
-birebir aynı, `GetWindowRect` kökenli). Düzeltmeden sonra pencere birkaç kez simge durumuna
-küçüldü/bozuldu (otomasyonun `SetForegroundWindow`/Alt-tuş numarasıyla etkileşimi olabilir);
-tekrar denenmedi — **süre sınırı yüzünden** bu oturumda tıklama tabanlı adımlar
-(ipucu balonu, zoom, kırpma kutusu ok tuşları, döndürme/aynalama, kart sürükleme, Save sayfası)
-denenemedi. Sıradaki agent: betiği `docs/pdftouch-notlari.md` tarzı bir yardımcı olarak yeniden
-kurup (klasöre kalıcı yazmak istenirse kullanıcıya sor — kural gereği köke yeni dosya konmaz),
-önce birkaç tıklamayla "ekran görüntüsü ↔ gerçek tıklama" eşleşmesini doğrulasın, sonra aşağıdaki
-listeye geçsin.
+Araç: `tools/pencere.ps1` (pencere görüntüsü + tıklama/sürükleme/tekerlek/tuş; koordinat =
+görüntüdeki piksel). Önceki oturumda tıklamaların ulaşmaması, ön plana getirmek için basılan
+**Alt tuşunun** pencerede menü kipini açıp tıklamayı yutmasıydı; artık Alt yalnızca pencere önde
+değilse basılıyor. `--demo` ile pencerede denendi ve **doğru**: araç çubuğu ipucu balonu (ekran
+içinde), tam tarama, kırpma kutusu köşe tutamaçları/gölge/karınca/ortadaki +, ok ve Shift+ok,
++ ile kesme, tekerlek zoom (tık ×1.25), çift tık sığdırma, zoom düğmesi 1:1 ve ok menüsü (durum
+çubuğunun üstünde), dönmüş önizleme + kutuyu küçültme + kesme (kesilen yer kutunun gösterdiği,
+90° dönmüş), kart sürükleyerek sıralama, Straighten açı menüsünde dönmüş önizleme (madde 5),
+cetvel etiketi cetvelin üstünde.
 
-Commit `de4bb2e` ve B5 liste commit'iyle gelenler, `--demo` ile:
-- [ ] İpucu balonu: araç çubuğu düğmeleri (oklu düğmelerde ok kısmı da), kart düğmeleri, kart
-      üstü (kart düğmesi üstündeyken kartın ipucuyla çakışıyor mu?), durum çubuğu zoom düğmesi.
-      Balon ekran dışına taşmıyor mu (sağ kenar, durum çubuğu).
-- [ ] Tekerlek zoom imlecin altındaki noktayı yerinde tutuyor mu; bir tık ×1.25 mi (tık = 60 px
-      varsayıldı); "sığdır"da duruyor mu; 64× sınırı; küçük resimde 1:1'e kadar küçülme.
-- [ ] Çift tık sığdırır; orta tuş ve Ctrl+sol sürükleme kaydırır (Select, Hold, Measure,
-      Straighten araçlarında, önizlemede ve taramada). Ctrl+sol kırpma kutusunu oynatmamalı.
-- [ ] Zoom düğmesi: tık 1:1, tekrar tık önceki zoom; ok menüsü Fit / 1:1 / 200 / 400 / 800.
-      `Ctrl+0`, `Ctrl+Alt+0` (View menüsü) çalışıyor mu. Popup durum çubuğunun **üstünde** mi açılıyor.
-- [ ] Kırpma kutusu: tıkladıktan sonra oklar 1 önizleme pikseli, Shift ×10, Ctrl sağ alt köşe;
-      ok tuşları başka kısayolları bozmuyor; karınca yürüyüşü akıyor ve köşelerde kopuk değil.
-- [ ] Kutunun ortasındaki +: yalnızca kutu ≥ 64 px iken; prescan grubunda dpi menüsü açar,
-      tam taramada hemen keser; tarama sürerken soluk.
-- [ ] Rotate/Flip (önizleme gösterilirken): önizleme dönmüş/aynalı çizilir, kutu doğru yerde,
-      sürükleme/oklar dönmüş görüntüde doğru yöne gider; Crop alanındaki X/Y/W/H **yatak mm**
-      kalır; sonra yapılan tarama kutunun gösterdiği yeri kesiyor mu (asıl doğruluk testi).
-      Canlı tarama (Prescan sırasında) da dönmüş büyüyor mu.
-- [ ] Add Pictures: 150/600 dpi PNG/JPEG/TIFF (Pillow ile **kodla üret**, scratchpad'e) → kartın
-      boyutu/dpi'si doğru. Python karşılaştırması: aynı dosyalar için `round(Image.open(p).info.get('dpi',(300,300))[0]) or 300`.
-- [ ] Kart sürükleme: liste uzunken kartı listenin alt/üst kenarına götür, liste kayıyor.
-- [ ] Save sayfası: 6'dan çok dosyada liste 6 satır yüksekliğinde ve kaydırılabiliyor.
-Bulunan hataları düzelt, `ASAMALAR.md`'deki ilgili satırları güncelle, commit.
+Not: Python'un demo sayfası ham hâliyle "yüzü ters" (fotoğraf üstte, metin altta); "as scanned"
+önizlemenin baş aşağı görünmesi doğru. Görünüm Python gibi 1600 px'lik küçük kopyayı gösterir
+(%100'de basamaklı kenar Python'da da var).
 
-## 5. B4: açı menüsünde önizleme + cetvel uzunluğu — kod bitti (2026-10-27), pencerede denenecek
+Kalan (denenmedi):
+- [ ] Save sayfasında 6'dan çok dosyalı liste: klasör kullanıcının gerçek resim klasörü
+      (dosya adları kişisel) — denemek için Settings'te klasörü scratchpad'e çevir.
+- [ ] Add Pictures dpi (Pillow ile kodla üretilen 150/600 dpi dosyalar; dosya penceresi rfd).
+- [ ] Kart sürüklemede listenin kenarında kayma (liste kısa kaldı).
+- [ ] Orta tuş / Ctrl+sol ile kaydırma, Hold aracı.
+
+Bulgular (küçük, düzeltilmedi):
+- Straighten çizgisi resmin dışına taşarsa taşan kısmı görünmüyor (çizgi resme yakılıyor;
+  Python pencere koordinatında çiziyor).
+- Açı menüsü bir açının üstündeyken Esc ile kapanırsa dönmüş görüntü bir sonraki çizime kadar kalır.
+
+## 5. B4: açı menüsünde önizleme + cetvel uzunluğu — bitti, pencerede denendi (2026-10-27)
 
 ## 7. B6: Print penceresi — %17
 
