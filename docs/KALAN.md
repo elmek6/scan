@@ -34,7 +34,6 @@ Kalan (denenmedi):
 Bulgular (küçük, düzeltilmedi):
 - Straighten çizgisi resmin dışına taşarsa taşan kısmı görünmüyor (çizgi resme yakılıyor;
   Python pencere koordinatında çiziyor).
-- Açı menüsü bir açının üstündeyken Esc ile kapanırsa dönmüş görüntü bir sonraki çizime kadar kalır.
 
 ## 5. B4: açı menüsünde önizleme + cetvel uzunluğu — bitti, pencerede denendi (2026-10-27)
 

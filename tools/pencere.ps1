@@ -39,7 +39,9 @@ public static class W {
 '@
 [void][W]::SetProcessDPIAware()
 
-$proc = Get-Process -Name 'Scan+' -ErrorAction SilentlyContinue |
+# PENCERE_AD=scanplus: `target\release\scanplus.exe` (Derle.bat'sız deneme)
+$procName = if ($env:PENCERE_AD) { $env:PENCERE_AD } else { 'Scan+' }
+$proc = Get-Process -Name $procName -ErrorAction SilentlyContinue |
     Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $proc) { Write-Output 'Scan+ penceresi yok'; exit 2 }
 $h = $proc.MainWindowHandle

@@ -553,6 +553,22 @@ component MenuLines inherits Rectangle {
     background: Colors.panel;
     border-color: Colors.button-edge;
     border-width: 1px;
+    init => {
+        menu-keys.focus();
+    }
+    // Escape closes the menu with the mouse still on a line: it says the mouse left first
+    menu-keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.hovered-line >= 0 {
+                root.hovered-line = -1;
+                root.hovered(-1);
+            }
+            return reject;
+        }
+    }
+
     VerticalLayout {
         padding: 2px;
         for line[index] in root.items: Rectangle {
