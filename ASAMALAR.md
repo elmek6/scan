@@ -37,6 +37,8 @@ turları bu sayının üstüne eklenir, takvimde muhtemelen 1,5-2 kat).
 
 Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 
+2026-11-17: diyaloglar (sayı, Settings, Print, Save sayfası) sıkı Qt ölçüsüne indi, ayrıntı `docs/kompakt-olcu.md`.
+
 ## Açık kalemler
 
 - **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" doğru boyutta ama büyütülmüş

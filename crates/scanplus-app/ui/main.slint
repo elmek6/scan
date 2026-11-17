@@ -9,6 +9,8 @@ import { ComboBox, CheckBox, Slider, SpinBox, Button, ScrollView, ListView, Line
 export global Colors {
     out property <color> window: #f0f0f0;
     out property <color> panel: #ffffff;
+    out property <color> input: #ffffff;
+    out property <color> menu: #ffffff;
     out property <color> button: #e1e1e1;
     out property <color> button-edge: #adadad;
     out property <color> hover: #e5f1fb;
@@ -660,13 +662,17 @@ component Group inherits Rectangle {
     border-color: Colors.separator;
     border-radius: 3px;
     VerticalLayout {
-        padding: 8px;
-        padding-top: 4px;
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 0px;
+        padding-bottom: 7px;
         spacing: 4px;
         Text {
+            height: 22px;
             text: root.title;
-            font-weight: 700;
+            font-size: Compact.font-size;
             color: Colors.text;
+            vertical-alignment: center;
         }
 
         @children
@@ -684,9 +690,9 @@ component Radio inherits Rectangle {
         alignment: start;
         Rectangle {
             y: (parent.height - self.height) / 2;
-            width: 15px;
-            height: 15px;
-            border-radius: 7.5px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
             border-width: 1px;
             border-color: touch.has-hover ? Colors.hover-edge : Colors.button-edge;
             background: Colors.panel;
@@ -701,6 +707,7 @@ component Radio inherits Rectangle {
 
         Text {
             text: root.text;
+            font-size: Compact.font-size;
             color: Colors.text;
             vertical-alignment: center;
         }
@@ -715,6 +722,323 @@ component Radio inherits Rectangle {
     accessible-role: radio-button;
     accessible-checked: root.checked;
     accessible-label: root.text;
+}
+
+/// The sizes of the compact controls of the dialogs: ScanIt's dialogs are the tight Windows (Fusion)
+/// controls, not Fluent's tall ones (see `docs/kompakt-olcu.md`).
+global Compact {
+    out property <length> field-height: 23px;
+    out property <length> button-height: 25px;
+    out property <length> font-size: 12px;
+}
+
+/// A one-line text box as tight as a Windows edit box.
+component CompactEdit inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    callback edited(string);
+    callback accepted();
+    public function take-focus() {
+        input.focus();
+        input.select-all();
+    }
+    height: Compact.field-height;
+    min-width: 40px;
+    background: root.enabled ? Colors.input : Colors.window;
+    border-width: 1px;
+    border-color: input.has-focus ? Colors.hover-edge : Colors.button-edge;
+    accessible-role: text-input;
+    accessible-value: root.text;
+    if root.text == "" && !input.has-focus: Text {
+        x: 5px;
+        text: root.placeholder-text;
+        color: Colors.text-weak;
+        font-size: Compact.font-size;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    input := TextInput {
+        x: 5px;
+        width: parent.width - 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        enabled: root.enabled;
+        font-size: Compact.font-size;
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+        selection-background-color: Colors.selected;
+        selection-foreground-color: Colors.text;
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted();
+        }
+    }
+}
+
+/// A whole-number box with the two small arrows of a Windows spin box.
+component CompactSpin inherits Rectangle {
+    in-out property <int> value;
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in property <bool> enabled: true;
+    callback edited(int);
+    function step(by: int) {
+        root.value = Math.clamp(root.value + by, root.minimum, root.maximum);
+        input.text = root.value;
+        root.edited(root.value);
+    }
+    height: Compact.field-height;
+    min-width: 50px;
+    background: root.enabled ? Colors.input : Colors.window;
+    border-width: 1px;
+    border-color: input.has-focus ? Colors.hover-edge : Colors.button-edge;
+    accessible-role: spinbox;
+    accessible-value: root.value;
+    init => {
+        input.text = root.value;
+    }
+    changed value => {
+        if !input.has-focus {
+            input.text = root.value;
+        }
+    }
+    input := TextInput {
+        x: 5px;
+        width: parent.width - 24px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        enabled: root.enabled;
+        font-size: Compact.font-size;
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+        selection-background-color: Colors.selected;
+        selection-foreground-color: Colors.text;
+        edited => {
+            if self.text.is-float() {
+                root.value = Math.clamp(Math.round(self.text.to-float()), root.minimum, root.maximum);
+                root.edited(root.value);
+            }
+        }
+        accepted => {
+            self.text = root.value;
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                self.text = root.value;
+            }
+        }
+    }
+
+    for up[k] in [true, false]: Rectangle {
+        x: parent.width - 16px;
+        y: k * (parent.height - 2px) / 2;
+        width: 15px;
+        height: (parent.height - 2px) / 2;
+        background: arrow.pressed ? Colors.pressed : (arrow.has-hover && root.enabled ? Colors.hover : transparent);
+        Path {
+            x: (parent.width - 7px) / 2;
+            y: (parent.height - 4px) / 2;
+            width: 7px;
+            height: 4px;
+            commands: up ? "M 0 4 L 7 4 L 3.5 0 Z" : "M 0 0 L 7 0 L 3.5 4 Z";
+            fill: root.enabled ? Colors.text-weak : Colors.text-disabled;
+            stroke-width: 0px;
+        }
+
+        arrow := TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                root.step(up ? 1 : -1);
+            }
+        }
+    }
+}
+
+/// A drop-down list as tight as a Windows combo box; the list opens under it.
+component CompactCombo inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <bool> enabled: true;
+    callback selected(int);
+    height: Compact.field-height;
+    min-width: 60px;
+    background: root.enabled ? (touch.has-hover ? Colors.hover : Colors.input) : Colors.window;
+    border-width: 1px;
+    border-color: keys.has-focus || touch.has-hover ? Colors.hover-edge : Colors.button-edge;
+    accessible-role: combobox;
+    accessible-value: root.model[root.current-index];
+    Text {
+        x: 5px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.model[root.current-index];
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+        font-size: Compact.font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Path {
+        x: parent.width - 15px;
+        y: (parent.height - 4px) / 2;
+        width: 7px;
+        height: 4px;
+        commands: "M 0 0 L 7 0 L 3.5 4 Z";
+        fill: root.enabled ? Colors.text-weak : Colors.text-disabled;
+        stroke-width: 0px;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            keys.focus();
+            popup.show();
+        }
+    }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow && root.current-index + 1 < root.model.length) {
+                root.current-index += 1;
+                root.selected(root.current-index);
+                return accept;
+            }
+            if (event.text == Key.UpArrow && root.current-index > 0) {
+                root.current-index -= 1;
+                root.selected(root.current-index);
+                return accept;
+            }
+            if (event.text == " " || event.text == Key.F4) {
+                popup.show();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height;
+        width: root.width;
+        Rectangle {
+            background: Colors.menu;
+            border-width: 1px;
+            border-color: Colors.button-edge;
+            VerticalLayout {
+                padding: 1px;
+                for option[at] in root.model: Rectangle {
+                    height: 21px;
+                    background: row.has-hover ? Colors.selected : transparent;
+                    Text {
+                        x: 5px;
+                        height: parent.height;
+                        text: option;
+                        font-size: Compact.font-size;
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+
+                    row := TouchArea {
+                        clicked => {
+                            root.current-index = at;
+                            root.selected(at);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A check box with the small square of a Windows dialog.
+component CompactCheck inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+    height: Compact.field-height;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.checked;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Rectangle {
+            width: 13px;
+            height: 13px;
+            y: (parent.height - self.height) / 2;
+            background: root.enabled ? Colors.input : Colors.window;
+            border-width: 1px;
+            border-color: touch.has-hover && root.enabled ? Colors.hover-edge : Colors.button-edge;
+            Text {
+                text: "✓";
+                font-size: 12px;
+                visible: root.checked;
+                color: root.enabled ? Colors.text : Colors.text-disabled;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: Compact.font-size;
+            color: root.enabled ? Colors.text : Colors.text-disabled;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
+/// A push button as tight as a Windows one; the default button has the blue edge.
+component CompactButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    callback clicked();
+    height: Compact.button-height;
+    min-width: max(88px, content.preferred-width + 20px);
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: !root.enabled ? Colors.separator : (root.primary || touch.has-hover ? Colors.hover-edge : Colors.button-edge);
+    background: touch.pressed ? Colors.pressed : (touch.has-hover && root.enabled ? Colors.hover : (root.primary ? Colors.hover : Colors.button));
+    accessible-role: button;
+    accessible-label: root.text;
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        if root.icon.width > 0: Image {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+        }
+        Text {
+            text: root.text;
+            font-size: Compact.font-size;
+            color: root.enabled ? Colors.text : Colors.text-disabled;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
 }
 
 /// The bar between the settings column (or the session panel) and the middle view: dragging it
@@ -1578,6 +1902,7 @@ export component MainWindow inherits Window {
                                     }
 
                                     Text {
+                                        font-size: Compact.font-size;
                                         text: root.save-which;
                                         color: Colors.text;
                                     }
@@ -1621,12 +1946,13 @@ export component MainWindow inherits Window {
                                                     spacing: 6px;
                                                     alignment: start;
                                                     Text {
+                                                        font-size: Compact.font-size;
                                                         text: "Quality:";
                                                         color: Colors.text;
                                                         vertical-alignment: center;
                                                     }
 
-                                                    SpinBox {
+                                                    CompactSpin {
                                                         width: 110px;
                                                         minimum: 10;
                                                         maximum: 100;
@@ -1634,6 +1960,7 @@ export component MainWindow inherits Window {
                                                     }
 
                                                     Text {
+                                                        font-size: Compact.font-size;
                                                         text: "%";
                                                         color: Colors.text;
                                                         vertical-alignment: center;
@@ -1641,6 +1968,7 @@ export component MainWindow inherits Window {
                                                 }
 
                                                 Text {
+                                                    font-size: Compact.font-size;
                                                     text: "One JPEG file for each scan. Higher quality gives bigger files.";
                                                     color: Colors.text-weak;
                                                     wrap: word-wrap;
@@ -1658,12 +1986,13 @@ export component MainWindow inherits Window {
                                                     spacing: 6px;
                                                     alignment: start;
                                                     Text {
+                                                        font-size: Compact.font-size;
                                                         text: "Compression:";
                                                         color: Colors.text;
                                                         vertical-alignment: center;
                                                     }
 
-                                                    ComboBox {
+                                                    CompactCombo {
                                                         width: 120px;
                                                         model: root.tiff-items;
                                                         current-index <=> root.save-tiff-index;
@@ -1696,6 +2025,7 @@ export component MainWindow inherits Window {
                                                 padding: 10px;
                                                 alignment: start;
                                                 Text {
+                                                    font-size: Compact.font-size;
                                                     text: "One PNG file for each scan (lossless).";
                                                     color: Colors.text-weak;
                                                     wrap: word-wrap;
@@ -1707,13 +2037,14 @@ export component MainWindow inherits Window {
                                     HorizontalLayout {
                                         spacing: 6px;
                                         Text {
+                                            font-size: Compact.font-size;
                                             text: "Folder:";
                                             min-width: 64px;
                                             color: Colors.text;
                                             vertical-alignment: center;
                                         }
 
-                                        LineEdit {
+                                        CompactEdit {
                                             horizontal-stretch: 1;
                                             text <=> root.save-folder;
                                             edited(_) => {
@@ -1732,6 +2063,7 @@ export component MainWindow inherits Window {
                                     HorizontalLayout {
                                         spacing: 6px;
                                         Text {
+                                            font-size: Compact.font-size;
                                             text: root.save-files-label;
                                             min-width: 64px;
                                             color: Colors.text;
@@ -1751,6 +2083,7 @@ export component MainWindow inherits Window {
                                                 width: parent.width - 2px;
                                                 height: parent.height - 2px;
                                                 for name in root.save-files: Text {
+                                                    font-size: Compact.font-size;
                                                     x: 4px;
                                                     height: 18px;
                                                     text: name;
@@ -1764,7 +2097,7 @@ export component MainWindow inherits Window {
 
                                     HorizontalLayout {
                                         spacing: 6px;
-                                        Button {
+                                        CompactButton {
                                             text: "Save As...";
                                             icon: Icons.diskette;
                                             enabled: root.save-as-enabled;
@@ -1777,7 +2110,7 @@ export component MainWindow inherits Window {
                                             horizontal-stretch: 1;
                                         }
 
-                                        Button {
+                                        CompactButton {
                                             text: "Save";
                                             icon: Icons.diskette;
                                             primary: true;
@@ -1786,7 +2119,7 @@ export component MainWindow inherits Window {
                                             }
                                         }
 
-                                        Button {
+                                        CompactButton {
                                             text: "Cancel";
                                             clicked => {
                                                 root.save-cancel();
@@ -2601,32 +2934,33 @@ export component MainWindow inherits Window {
                 padding: 12px;
                 spacing: 8px;
                 Text {
+                    font-size: Compact.font-size;
                     text: root.number-title;
                     font-weight: 700;
                     color: Colors.text;
                 }
 
                 Text {
+                    font-size: Compact.font-size;
                     text: root.number-label;
                     wrap: word-wrap;
                     color: Colors.text;
                 }
 
-                number-edit := LineEdit {
+                number-edit := CompactEdit {
                     text <=> root.number-text;
                     accepted => {
                         root.number-done(true);
                     }
                     init => {
-                        self.focus();
-                        self.select-all();
+                        self.take-focus();
                     }
                 }
 
                 HorizontalLayout {
                     alignment: end;
                     spacing: 6px;
-                    Button {
+                    CompactButton {
                         text: "OK";
                         primary: true;
                         clicked => {
@@ -2634,7 +2968,7 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    Button {
+                    CompactButton {
                         text: "Cancel";
                         clicked => {
                             root.number-done(false);
@@ -2674,6 +3008,7 @@ export component MainWindow inherits Window {
                 }
 
                 Text {
+                    font-size: Compact.font-size;
                     text: "When Scan+ starts";
                     font-weight: 700;
                     color: Colors.text;
@@ -2696,6 +3031,7 @@ export component MainWindow inherits Window {
                 }
 
                 Text {
+                    font-size: Compact.font-size;
                     text: "Saving";
                     font-weight: 700;
                     color: Colors.text;
@@ -2704,13 +3040,14 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 6px;
                     Text {
+                        font-size: Compact.font-size;
                         text: "Folder:";
                         min-width: 110px;
                         color: Colors.text;
                         vertical-alignment: center;
                     }
 
-                    LineEdit {
+                    CompactEdit {
                         horizontal-stretch: 1;
                         text <=> root.settings-folder;
                     }
@@ -2727,13 +3064,14 @@ export component MainWindow inherits Window {
                     spacing: 6px;
                     alignment: start;
                     Text {
+                        font-size: Compact.font-size;
                         text: "JPEG quality:";
                         min-width: 110px;
                         color: Colors.text;
                         vertical-alignment: center;
                     }
 
-                    SpinBox {
+                    CompactSpin {
                         width: 110px;
                         minimum: 10;
                         maximum: 100;
@@ -2741,6 +3079,7 @@ export component MainWindow inherits Window {
                     }
 
                     Text {
+                        font-size: Compact.font-size;
                         text: "%";
                         color: Colors.text;
                         vertical-alignment: center;
@@ -2751,13 +3090,14 @@ export component MainWindow inherits Window {
                     spacing: 6px;
                     alignment: start;
                     Text {
+                        font-size: Compact.font-size;
                         text: "TIFF compression:";
                         min-width: 110px;
                         color: Colors.text;
                         vertical-alignment: center;
                     }
 
-                    ComboBox {
+                    CompactCombo {
                         width: 120px;
                         model: root.tiff-items;
                         current-index <=> root.settings-tiff;
@@ -2765,6 +3105,7 @@ export component MainWindow inherits Window {
                 }
 
                 Text {
+                    font-size: Compact.font-size;
                     text: "Rulers";
                     font-weight: 700;
                     color: Colors.text;
@@ -2774,18 +3115,20 @@ export component MainWindow inherits Window {
                     spacing: 6px;
                     alignment: start;
                     Text {
+                        font-size: Compact.font-size;
                         text: "Percentage:";
                         min-width: 110px;
                         color: Colors.text;
                         vertical-alignment: center;
                     }
 
-                    LineEdit {
+                    CompactEdit {
                         width: 110px;
                         text <=> root.settings-percent;
                     }
 
                     Text {
+                        font-size: Compact.font-size;
                         text: "%";
                         color: Colors.text;
                         vertical-alignment: center;
@@ -2793,6 +3136,7 @@ export component MainWindow inherits Window {
                 }
 
                 Text {
+                    font-size: Compact.font-size;
                     text: "How big the scanner draws the original, e.g. 100.20 %: rulers measure with it. Not 100 %: new rulers use it at once and show \"Ruler (override)\".";
                     wrap: word-wrap;
                     color: Colors.text-weak;
@@ -2802,7 +3146,7 @@ export component MainWindow inherits Window {
                     alignment: end;
                     spacing: 6px;
                     padding-top: 6px;
-                    Button {
+                    CompactButton {
                         text: "OK";
                         primary: true;
                         clicked => {
@@ -2810,7 +3154,7 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    Button {
+                    CompactButton {
                         text: "Cancel";
                         clicked => {
                             root.settings-done(false);
@@ -2854,12 +3198,13 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         spacing: 6px;
                         Text {
+                            font-size: Compact.font-size;
                             text: "Name:";
                             vertical-alignment: center;
                             color: Colors.text;
                         }
 
-                        ComboBox {
+                        CompactCombo {
                             horizontal-stretch: 1;
                             model: root.printer-items;
                             current-index <=> root.printer-index;
@@ -2868,7 +3213,7 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        Button {
+                        CompactButton {
                             text: "Properties...";
                             clicked => {
                                 root.printer-properties();
@@ -2882,12 +3227,14 @@ export component MainWindow inherits Window {
                     ]: HorizontalLayout {
                         spacing: 6px;
                         Text {
+                            font-size: Compact.font-size;
                             text: line.label;
                             min-width: 50px;
                             color: Colors.text;
                         }
 
                         Text {
+                            font-size: Compact.font-size;
                             text: line.value;
                             horizontal-stretch: 1;
                             overflow: elide;
@@ -2939,7 +3286,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                SpinBox {
+                                CompactSpin {
                                     width: 90px;
                                     minimum: 1;
                                     maximum: max(1, root.print-count);
@@ -2954,12 +3301,13 @@ export component MainWindow inherits Window {
                                 }
 
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: "to:";
                                     vertical-alignment: center;
                                     color: Colors.text;
                                 }
 
-                                SpinBox {
+                                CompactSpin {
                                     width: 90px;
                                     minimum: 1;
                                     maximum: max(1, root.print-count);
@@ -2974,7 +3322,7 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            CheckBox {
+                            CompactCheck {
                                 text: "Reverse order";
                                 checked <=> root.print-reverse;
                                 toggled => {
@@ -2988,13 +3336,14 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: "Copies:";
                                     min-width: 90px;
                                     vertical-alignment: center;
                                     color: Colors.text;
                                 }
 
-                                SpinBox {
+                                CompactSpin {
                                     width: 90px;
                                     minimum: 1;
                                     maximum: 999;
@@ -3004,7 +3353,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                CheckBox {
+                                CompactCheck {
                                     text: "Collate";
                                     enabled: root.print-copies > 1;
                                     checked <=> root.print-collate;
@@ -3021,6 +3370,7 @@ export component MainWindow inherits Window {
                             ]: HorizontalLayout {
                                 spacing: 6px;
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: row.label;
                                     min-width: 90px;
                                     vertical-alignment: center;
@@ -3030,7 +3380,7 @@ export component MainWindow inherits Window {
                                 if row.kind == 0: HorizontalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 6px;
-                                    ComboBox {
+                                    CompactCombo {
                                         horizontal-stretch: 1;
                                         model: root.scale-items;
                                         current-index <=> root.scale-index;
@@ -3041,7 +3391,7 @@ export component MainWindow inherits Window {
 
                                     if root.scale-index == root.scale-items.length - 1: HorizontalLayout {
                                         spacing: 4px;
-                                        LineEdit {
+                                        CompactEdit {
                                             width: 60px;
                                             text <=> root.print-percent;
                                             edited(_) => {
@@ -3050,13 +3400,14 @@ export component MainWindow inherits Window {
                                         }
 
                                         Text {
+                                            font-size: Compact.font-size;
                                             text: "%";
                                             vertical-alignment: center;
                                             color: Colors.text;
                                         }
                                     }
                                 }
-                                if row.kind == 1: ComboBox {
+                                if row.kind == 1: CompactCombo {
                                     horizontal-stretch: 1;
                                     model: root.arrange-items;
                                     current-index <=> root.arrange-index;
@@ -3064,7 +3415,7 @@ export component MainWindow inherits Window {
                                         root.print-changed();
                                     }
                                 }
-                                if row.kind == 2: ComboBox {
+                                if row.kind == 2: CompactCombo {
                                     horizontal-stretch: 1;
                                     model: root.rotate-items;
                                     current-index <=> root.rotate-index;
@@ -3076,7 +3427,7 @@ export component MainWindow inherits Window {
 
                             HorizontalLayout {
                                 spacing: 12px;
-                                CheckBox {
+                                CompactCheck {
                                     text: "Auto-Rotate";
                                     checked <=> root.print-auto-rotate;
                                     toggled => {
@@ -3084,7 +3435,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                CheckBox {
+                                CompactCheck {
                                     text: "Auto-Center";
                                     checked <=> root.print-auto-center;
                                     toggled => {
@@ -3096,12 +3447,13 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: "Position:   X:";
                                     vertical-alignment: center;
                                     color: root.print-auto-center ? Colors.text-disabled : Colors.text;
                                 }
 
-                                LineEdit {
+                                CompactEdit {
                                     width: 70px;
                                     enabled: !root.print-auto-center;
                                     text <=> root.print-pos-x;
@@ -3111,12 +3463,13 @@ export component MainWindow inherits Window {
                                 }
 
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: "Y:";
                                     vertical-alignment: center;
                                     color: root.print-auto-center ? Colors.text-disabled : Colors.text;
                                 }
 
-                                LineEdit {
+                                CompactEdit {
                                     width: 70px;
                                     enabled: !root.print-auto-center;
                                     text <=> root.print-pos-y;
@@ -3126,6 +3479,7 @@ export component MainWindow inherits Window {
                                 }
 
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: "mm";
                                     vertical-alignment: center;
                                     color: Colors.text;
@@ -3138,13 +3492,14 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: "Resolution:";
                                     min-width: 90px;
                                     vertical-alignment: center;
                                     color: Colors.text;
                                 }
 
-                                ComboBox {
+                                CompactCombo {
                                     horizontal-stretch: 1;
                                     enabled: root.resolution-enabled;
                                     model: root.resolution-items;
@@ -3158,13 +3513,14 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text {
+                                    font-size: Compact.font-size;
                                     text: "Print What:";
                                     min-width: 90px;
                                     vertical-alignment: center;
                                     color: Colors.text;
                                 }
 
-                                ComboBox {
+                                CompactCombo {
                                     horizontal-stretch: 1;
                                     model: ["Scans and rulers", "Scans only"];
                                     current-index <=> root.what-index;
@@ -3259,6 +3615,7 @@ export component MainWindow inherits Window {
                                 height: w-label.preferred-height;
                                 background: Colors.window;
                                 w-label := Text {
+                                    font-size: Compact.font-size;
                                     text: root.paper-w-label;
                                     color: Colors.text;
                                 }
@@ -3279,6 +3636,7 @@ export component MainWindow inherits Window {
                                 height: h-label.preferred-height;
                                 background: Colors.window;
                                 h-label := Text {
+                                    font-size: Compact.font-size;
                                     text: root.paper-h-label;
                                     color: Colors.text;
                                 }
@@ -3292,6 +3650,7 @@ export component MainWindow inherits Window {
                                 width: i == 2 ? 70px : 28px;
                                 height: 26px;
                                 if i == 2: Text {
+                                    font-size: Compact.font-size;
                                     text: root.sheet-label;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -3309,18 +3668,21 @@ export component MainWindow inherits Window {
                         }
 
                         Text {
+                            font-size: Compact.font-size;
                             text: "Scan:  " + root.print-scan-info;
                             color: Colors.text;
                         }
 
                         HorizontalLayout {
                             Text {
+                                font-size: Compact.font-size;
                                 horizontal-stretch: 1;
                                 text: "Paper:  " + root.print-paper-info;
                                 color: Colors.text;
                             }
 
                             Text {
+                                font-size: Compact.font-size;
                                 text: "Units: mm";
                                 color: Colors.text-weak;
                             }
@@ -3331,7 +3693,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     alignment: end;
                     spacing: 6px;
-                    Button {
+                    CompactButton {
                         text: "Print";
                         icon: Icons.printer;
                         primary: true;
@@ -3341,7 +3703,7 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    Button {
+                    CompactButton {
                         text: "Cancel";
                         clicked => {
                             root.print-done(false);
