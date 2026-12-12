@@ -17,7 +17,7 @@ use scanplus_core::process::{Adjustments, CLOCKWISE, ColorBalance, Rotation, Sha
 use scanplus_core::process::{angled_size, normal_angle, reangled, turn_to};
 use scanplus_core::rulers::{Ruler, RulerKind, Turn};
 use scanplus_core::session::{ScanSettings, estimated_size, stamp_name};
-use scanplus_device::{Backend, DemoBackend, ScanError, ScanProgress, Scanner};
+use scanplus_device::{Backend, CanonBackend, DemoBackend, ScanError, ScanProgress, Scanner};
 use scanplus_raster::Mark;
 use scanplus_raster::Picture;
 use scanplus_settings::Setting;
@@ -332,11 +332,22 @@ fn ask(window: &MainWindow, text: &str, buttons: Ask) -> Answer {
     }
 }
 
-/// `--demo` forces the demo backend; today it is the only backend there is (`ASAMALAR.md` >
-/// Açık kalemler: USB/WIA are not written yet).
+static DEMO_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True when the program was started with `--demo`.
+fn demo_only() -> bool {
+    DEMO_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--demo` shows only the demo scanner; otherwise the Canon over direct USB comes first, then
+/// the demo scanner (as in ScanIt). WIA is not written yet (`ASAMALAR.md` > Açık kalemler).
 fn backends(demo_only: bool) -> Vec<Box<dyn Backend>> {
-    let _ = demo_only;
-    vec![Box::new(DemoBackend)]
+    let mut list: Vec<Box<dyn Backend>> = Vec::new();
+    if !demo_only {
+        list.push(Box::new(CanonBackend));
+    }
+    list.push(Box::new(DemoBackend));
+    list
 }
 
 // ------------------------------------------------------------------ menus and toolbars
@@ -698,7 +709,7 @@ fn open_nth_device(demo_only: bool, index: usize) -> Option<(DeviceInfo, OpenRes
 }
 
 fn refresh_devices(window: &MainWindow, state: &SharedState) {
-    let found: Vec<DeviceInfo> = all_devices(true);
+    let found: Vec<DeviceInfo> = all_devices(demo_only());
     let labels: Vec<slint::SharedString> = if found.is_empty() {
         vec!["No scanner found".into()]
     } else {
@@ -719,7 +730,7 @@ fn refresh_devices(window: &MainWindow, state: &SharedState) {
 /// then closes it again.
 fn refresh_capabilities(window: &MainWindow, state: &SharedState) {
     let index = window.get_device_index().max(0) as usize;
-    match open_nth_device(true, index) {
+    match open_nth_device(demo_only(), index) {
         Some((info, Ok(mut scanner))) => {
             let caps = scanner.capabilities().clone();
             scanner.close();
@@ -3189,7 +3200,7 @@ fn close_session(window: &MainWindow, state: &SharedState) {
 /// Starts a scan of `request` on the opened scanner, reporting progress to the window.
 fn start_job(window: &MainWindow, state: &SharedState, kind: JobKind) {
     let device_index = window.get_device_index();
-    let Some((_, Ok(scanner))) = open_nth_device(true, device_index.max(0) as usize) else {
+    let Some((_, Ok(scanner))) = open_nth_device(demo_only(), device_index.max(0) as usize) else {
         say(window, "No scanner is ready.");
         log_line("scanner could not be opened for scanning");
         return;
@@ -3608,6 +3619,7 @@ macro_rules! on {
 /// Opens the main window and runs until it is closed. `demo_only` is `--demo` on the command
 /// line.
 pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
+    DEMO_ONLY.store(demo_only, std::sync::atomic::Ordering::Relaxed);
     log_line(&format!("Scan+ baslatiliyor (--demo: {demo_only})"));
     let window = MainWindow::new()?;
     let store = Store::open();

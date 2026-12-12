@@ -15,7 +15,7 @@ USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 | ✅ | A1 çekirdek modeller | `959579a` | |
 | ✅ | A2 görüntü işleme (`scanplus-raster`), `karsilastir_raster.py` FARK YOK | `c70ec00` | |
 | ✅ | A3 dosya yazma/okuma (`scanplus-io`), `karsilastir_io.py` FARK YOK | `27b5ffa` | |
-| 🔄 | A4 tarayıcılar (`scanplus-device`) | demo bitti (`karsilastir_demo.py` FARK YOK); USB/WIA yok | `440867f` | |
+| 🔄 | A4 tarayıcılar (`scanplus-device`) | demo bitti (`karsilastir_demo.py` FARK YOK); Canon USB bitti (MF4010 ile gerçek tarama denendi, 2026-12-12); WIA yok | `440867f` | |
 | ✅ | B1 ana pencere kabuğu (üç sütun, menüler, araç çubuğu, ayar deposu) | `a7b672e` |
 | ✅ | B2 önizleme ve tarama (prescan/scan iş parçacığında, dpi menüsü, mm kırpma kutusu, Find Originals) | `d2959b7` |
 | ✅ | B3 gruplar ve kartlar (anne/çocuk kart, + ile kesme/yeniden tarama, grup filtresi, sürükleyerek sıralama, kart menüsü, Undo/Redo, Close) | `73277d8` |
@@ -46,10 +46,10 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - **B3 kısıtlamaları:** Add Pictures BMP açamaz (`image` crate'inde bmp özelliği kapalı);
   Windows ileti kutusu özel düğme adı göstermediği için kapanış sorusu Yes/No/Cancel ile
   sorulur (metin ne yaptıklarını söyler).
-- **USB/WIA tarayıcı arka ucu yazılmadı.** `scanplus-canon`'un saf protokolü hazır
-  (AV-3) ama `windows-sys`/`windows` ile gerçek I/O (SetupAPI, overlapped okuma/yazma,
-  WIA COM) henüz yok: gerçek donanımla sınanamadan yazmak riskli bulundu. Python
-  karşılığı: `core/usbscan.py`, `core/wia.py`.
+- **WIA tarayıcı arka ucu yazılmadı** (Python: `core/wia.py`). Canon USB yazıldı: oturum
+  `scanplus-canon` (`Port` trait, sahte portla testli), Windows borusu `scanplus-device/usbscan.rs`,
+  MF4010 bulunuyor ve tarıyor. Komut sırası Python'la gözle karşılaştırıldı; sıra için otomatik
+  karşılaştırma betiği yok (paket baytları `karsilastir_canon.py` ile FARK YOK).
 - **B4 kısıtlamaları:** cetveller Qt yerine kendi küçük çizicimizle yakılıyor (aynı yer,
   boyut ve renk; cm rakamları yedi parçalı, bayt Python'unkiyle aynı değil).
 - **B5 kısıtlamaları:** kart menüsünün Save...'ı ScanIt'teki gibi ayrı pencerede değil, ortadaki

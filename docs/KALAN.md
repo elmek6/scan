@@ -51,5 +51,5 @@ penceresi ve önizleme yenilikleri oradan alınabilir.
 
 ## Kapsam dışı (kullanıcı ya da donanım)
 
-USB/WIA gerçek arka uç (donanım gerekir), TIFF G4, Pillow ile bit-bir bulanıklaştırma,
+WIA arka ucu (Canon USB yazıldı), TIFF G4, Pillow ile bit-bir bulanıklaştırma,
 Slint lisans kararı, ScanIt ile yan yana görsel tur (kullanıcı). Ayrıntı `ASAMALAR.md > Açık kalemler`.

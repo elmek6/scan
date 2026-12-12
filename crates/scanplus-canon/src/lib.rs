@@ -7,6 +7,7 @@ mod error;
 mod model;
 mod protocol;
 mod scan;
+mod session;
 
 pub use error::CanonError;
 pub use model::{CANON_VID, MODELS, Model, RESOLUTIONS, find_model, identify};
@@ -16,3 +17,6 @@ pub use protocol::{
     read_chunk, select_source_data,
 };
 pub use scan::{SCAN_PARAM_LEN, line_len, planar_to_rgb, raw_width, scan_param_block};
+pub use session::{
+    ANSWER_TIMEOUT, BUSY_WAIT, FIRST_TIMEOUT, Port, PortError, Session, SessionError,
+};

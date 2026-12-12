@@ -3828,8 +3828,10 @@ version = "0.1.0"
 name = "scanplus-device"
 version = "0.1.0"
 dependencies = [
+ "scanplus-canon",
  "scanplus-core",
  "scanplus-raster",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
