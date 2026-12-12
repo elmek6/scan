@@ -254,7 +254,13 @@ impl<P: Port> Session<P> {
         self.start_session()?;
         // From here on the scanner is left idle whatever happens.
         let result = self.acquire_started(feeder, scan_param, on_data, cancelled);
-        self.finish();
+        if result.is_ok() {
+            self.finish();
+        } else {
+            // A scanner that stopped answering in the middle (or sent garbage) may still hold
+            // image data: empty it and abort with short limits instead of 20 s per command.
+            let _ = self.recover();
+        }
         result
     }
 

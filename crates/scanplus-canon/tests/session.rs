@@ -203,3 +203,46 @@ fn a_dead_scanner_gives_an_error_not_a_panic() {
     let mut session = session(vec![]);
     assert!(session.acquire(false, &[], &mut |_| {}, &|| false).is_err());
 }
+
+#[test]
+fn a_scan_that_stops_in_the_middle_is_emptied_and_aborted() {
+    // The scanner stops sending in the middle of a block (seen at 300 dpi): the scan fails,
+    // what it still sends is thrown away, and the session is aborted with short limits.
+    let reads = vec![
+        status_answer(),
+        ok(),
+        ok(),
+        ok(),
+        ok(),
+        ok(),
+        block_header(0, 0),
+        block_header(0, 4096),
+        Err(PortError::Timeout), // the block never comes
+        Ok(vec![5; 100]),        // late data, emptied
+        Err(PortError::Timeout), // empty now
+        ok(),                    // abort
+        Err(PortError::Timeout), // nothing more to empty
+        status_answer(),         // it answers again
+    ];
+    let mut session = session(reads);
+    let result = session.acquire(
+        false,
+        &scan_param_block(300, 300, 0, 0, 32, 128, false),
+        &mut |_| {},
+        &|| false,
+    );
+    assert_eq!(result, Err(SessionError::Timeout));
+    let port = session.into_port();
+    let codes: Vec<u16> = port
+        .written
+        .iter()
+        .map(|p| u16::from_be_bytes([p[0], p[1]]))
+        .collect();
+    let tail = &codes[codes.len() - 2..];
+    assert_eq!(
+        tail,
+        [Cmd::AbortSession.code(), Cmd::Status.code()],
+        "abort then status, not the long finish"
+    );
+    assert!(port.reads.is_empty(), "every prepared read was used");
+}

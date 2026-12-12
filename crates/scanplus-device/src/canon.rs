@@ -115,13 +115,12 @@ impl Scanner for CanonScanner {
             partial: Picture::filled(1, 1, ColorSpace::Gray, &[255]),
             total_lines: h,
         });
-        let port = UsbScanPort::open(&self.path).map_err(|e| scan_error(e.into()))?;
-        let mut session = Session::new(port);
         let mut last_live = Instant::now()
             .checked_sub(LIVE_EVERY)
             .unwrap_or_else(Instant::now);
-        let data = session
-            .acquire(
+        let mut attempt = |progress: &mut dyn FnMut(&ScanProgress)| {
+            let port = UsbScanPort::open(&self.path).map_err(SessionError::from)?;
+            Session::new(port).acquire(
                 request.source == Source::Feeder,
                 &param,
                 &mut |so_far| {
@@ -141,8 +140,21 @@ impl Scanner for CanonScanner {
                 },
                 cancelled,
             )
-            .map_err(scan_error)?;
-        drop(session);
+        };
+        let data = match attempt(progress) {
+            // A scanner left stuck by an earlier cut-off scan does not answer the first
+            // command: clear its pipes and try once more.
+            Err(SessionError::Timeout) => {
+                let _ = reset_pipes(&self.path);
+                attempt(progress)
+            }
+            other => other,
+        };
+        let data = data.map_err(|error| {
+            // Whatever went wrong, do not leave the pipes stalled for the next scan.
+            let _ = reset_pipes(&self.path);
+            scan_error(error)
+        })?;
 
         match to_picture(&data, raw_w as usize, w as usize, color) {
             None if cancelled() => Err(ScanError::Cancelled),
