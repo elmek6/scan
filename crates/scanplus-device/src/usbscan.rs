@@ -25,7 +25,10 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::IO::{
     CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED,
 };
-use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, GetCurrentThread, GetThreadPriority, ResetEvent, SetThreadPriority,
+    THREAD_PRIORITY_TIME_CRITICAL, WaitForSingleObject,
+};
 use windows_sys::core::GUID;
 
 /// usbscan: vendor id, product id, bcdDevice, language.
@@ -247,6 +250,33 @@ pub fn scanner_paths() -> Vec<String> {
             .collect()
     } else {
         paths
+    }
+}
+
+/// The calling thread at the highest priority while this lives: the scanner's buffer is small
+/// and overflows (error 31) if its reader stops even a tenth of a second.
+pub struct HighPriority {
+    before: i32,
+}
+
+impl HighPriority {
+    /// Raises the calling thread's priority until the value is dropped.
+    pub fn now() -> Self {
+        // SAFETY: GetCurrentThread returns a pseudo handle valid on this thread; reading and
+        // setting its priority has no other effect.
+        let before = unsafe {
+            let before = GetThreadPriority(GetCurrentThread());
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+            before
+        };
+        Self { before }
+    }
+}
+
+impl Drop for HighPriority {
+    fn drop(&mut self) {
+        // SAFETY: as in `now`. It is made and dropped inside one call, so on the same thread.
+        unsafe { SetThreadPriority(GetCurrentThread(), self.before) };
     }
 }
 

@@ -184,17 +184,12 @@ pub fn is_last_block(info: u8) -> bool {
     info & 0x38 != 0
 }
 
-/// Largest bulk read of image data. Python asks for 0x1000 at a time; at 600 dpi colour that
-/// many small transfers could not keep up and the scanner stalled its pipe (error 31), so the
-/// image data is read in big pieces (`ASAMALAR.md > Bilinen sapmalar`).
-const BULK_CHUNK: usize = 0x10000;
-
 /// How many bytes one read of image data asks for when `left` bytes of a block are still to
-/// come: up to [`BULK_CHUNK`], otherwise cut like [`read_chunk`].
-pub fn bulk_read_chunk(left: usize) -> usize {
-    if left >= BULK_CHUNK {
-        BULK_CHUNK
-    } else if left < MIN_CHUNK {
+/// come: the whole rest of the block (cut to a multiple of 512, like [`read_chunk`]). Python and
+/// SANE read 0x1000 at a time; the MF4010's buffer is small and overflowed (error 31) when the
+/// block came in many small reads (`ASAMALAR.md > Bilinen sapmalar`).
+pub fn block_read_chunk(left: usize) -> usize {
+    if left < MIN_CHUNK {
         left
     } else {
         left - left % MIN_CHUNK

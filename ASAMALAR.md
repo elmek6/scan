@@ -41,6 +41,10 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 
 ## Açık kalemler
 
+- **Canon MF4010 renkli yoğun sayfada yarıda kalıyor** (error 31; 600 dpi %2-18, 300 dpi bazen geçiyor bazen %30-70). Tarayıcı her blok isteğine
+  ~15 ms'de cevap veriyor (~3,4 MB/s); tampon taşıyor. Bizim tarafta gecikme yok (`SCANPLUS_TRACE=1`
+  ile `list_usb --scan --dpi 600`). Çözüm için Canon'un kendi sürücüsünün parametreleri gerekebilir.
+
 - **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" doğru boyutta ama büyütülmüş
   küçük kopyayı gösterir (dosya tam). Ctrl basılıyken imleç açık el olmuyor.
 - **B3 kısıtlamaları:** Add Pictures BMP açamaz (`image` crate'inde bmp özelliği kapalı);
@@ -72,8 +76,8 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 
 ## Bilinen sapmalar
 
-- **Canon görüntü verisi büyük parçalarla okunur** (Rust 0x10000, Python 0x1000; komut baytları
-  aynı). 600 dpi renkte 4 KB'lık okumalar yetişemedi, tarayıcı boruyu durdurdu (error 31, 2026-12-12).
+- **Canon görüntü bloğu tek okumada alınır** (Python/SANE 0x1000'lik parçalarla; komut baytları aynı).
+  Parça parça okumada 300 dpi daha erken kopuyordu; sorunu çözmüyor, yalnızca azaltıyor. 2026-12-13.
 
 ## Maliyet
 

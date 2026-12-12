@@ -170,7 +170,10 @@ impl Scanner for CanonScanner {
         let mut attempt = |progress: &mut dyn FnMut(&ScanProgress)| {
             let port = UsbScanPort::open(&self.path).map_err(SessionError::from)?;
             let mut live = LivePicture::new(raw_w as usize, w as usize, color);
-            Session::new(port).acquire(
+            let mut session = Session::new(port);
+            session.expected_len = want;
+            let _priority = crate::usbscan::HighPriority::now();
+            let result = session.acquire(
                 request.source == Source::Feeder,
                 &param,
                 &mut |so_far| {
@@ -192,7 +195,13 @@ impl Scanner for CanonScanner {
                     }
                 },
                 cancelled,
-            )
+            );
+            if std::env::var_os("SCANPLUS_TRACE").is_some() {
+                for line in &session.trace {
+                    eprintln!("{line}");
+                }
+            }
+            result
         };
         let data = match attempt(progress) {
             // A scanner left stuck by an earlier cut-off scan does not answer the first

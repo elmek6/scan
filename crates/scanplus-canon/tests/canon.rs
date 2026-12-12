@@ -130,11 +130,10 @@ fn unknown_block_status_is_refused() {
 }
 
 #[test]
-fn image_data_is_read_in_big_pieces() {
-    assert_eq!(scanplus_canon::bulk_read_chunk(100), 100);
-    assert_eq!(scanplus_canon::bulk_read_chunk(0x3FF), 0x200);
-    assert_eq!(scanplus_canon::bulk_read_chunk(0x8000), 0x8000);
-    assert_eq!(scanplus_canon::bulk_read_chunk(1 << 20), 0x10000);
+fn image_blocks_are_read_whole() {
+    assert_eq!(scanplus_canon::block_read_chunk(100), 100);
+    assert_eq!(scanplus_canon::block_read_chunk(61_440), 61_440);
+    assert_eq!(scanplus_canon::block_read_chunk(0x3FF), 0x200);
 }
 
 #[test]

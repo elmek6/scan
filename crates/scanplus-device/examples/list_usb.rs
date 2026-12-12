@@ -10,6 +10,13 @@ use scanplus_device::{Backend, CanonBackend, never_cancelled};
 fn main() -> io::Result<()> {
     let scan = std::env::args().any(|arg| arg == "--scan");
     let mut out = io::stdout();
+    let args: Vec<String> = std::env::args().collect();
+    let dpi = args
+        .iter()
+        .position(|a| a == "--dpi")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(75);
     if std::env::args().any(|arg| arg == "--recover") {
         for line in scanplus_device::recover_all() {
             writeln!(out, "{line}")?;
@@ -36,7 +43,7 @@ fn main() -> io::Result<()> {
         if !scan {
             continue;
         }
-        let request = ScanRequest::new(75, ColorMode::Color);
+        let request = ScanRequest::new(dpi, ColorMode::Color);
         let mut last = -1.0;
         let result = scanner.scan(
             request,

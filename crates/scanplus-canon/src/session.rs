@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::error::CanonError;
 use crate::protocol::{
-    Cmd, activate_data, block_request, bulk_read_chunk, check_answer, is_last_block, make_command,
+    Cmd, activate_data, block_read_chunk, block_request, check_answer, is_last_block, make_command,
     parse_block_header, select_source_data,
 };
 
@@ -24,6 +24,8 @@ const DRAIN_LIMIT: usize = 120 * 1024 * 1024;
 const DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
 /// Size of one read while emptying.
 const DRAIN_CHUNK: usize = 64 * 1024;
+/// The most room made in advance for a scan's data (an A4 at 600 dpi colour is ~110 MB).
+const MAX_EXPECTED: usize = 160 * 1024 * 1024;
 /// Time limit of one write.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Largest answer asked for in one read.
@@ -97,6 +99,14 @@ pub struct Session<P: Port> {
     port: P,
     /// How long to wait before asking again while the scanner is busy.
     pub busy_pause: Duration,
+    /// The last image blocks of the scan (size, bytes read, time, error), to find where a scan
+    /// that stalls dies. Never the image itself.
+    pub trace: Vec<String>,
+    /// How many image bytes the scan should bring: room for them is made before the first
+    /// block, so the reading never stops to move what came in so far.
+    pub expected_len: usize,
+    last_write_ms: u128,
+    started: Instant,
 }
 
 impl<P: Port> Session<P> {
@@ -105,6 +115,10 @@ impl<P: Port> Session<P> {
         Self {
             port,
             busy_pause: Duration::from_millis(500),
+            trace: Vec::new(),
+            expected_len: 0,
+            last_write_ms: 0,
+            started: Instant::now(),
         }
     }
 
@@ -180,7 +194,9 @@ impl<P: Port> Session<P> {
 
     /// (info, size) of the next image block; [`is_last_block`] tells the last one.
     pub fn request_block(&mut self, flag: u8) -> Result<(u8, usize), SessionError> {
+        let start = Instant::now();
         self.port.write(&block_request(flag), WRITE_TIMEOUT)?;
+        self.last_write_ms = start.elapsed().as_millis();
         let answer = self.port.read(ANSWER_SIZE, ANSWER_TIMEOUT)?;
         Ok(parse_block_header(&answer)?)
     }
@@ -189,7 +205,7 @@ impl<P: Port> Session<P> {
     pub fn read_block(&mut self, size: usize) -> Result<Vec<u8>, SessionError> {
         let mut out = Vec::with_capacity(size);
         while out.len() < size {
-            let chunk = bulk_read_chunk(size - out.len());
+            let chunk = block_read_chunk(size - out.len());
             let data = self.port.read(chunk, ANSWER_TIMEOUT)?;
             if data.is_empty() {
                 break;
@@ -202,6 +218,17 @@ impl<P: Port> Session<P> {
     /// Stops the session; a failure does not matter.
     pub fn abort(&mut self) {
         let _ = self.exec(Cmd::AbortSession, &[], 0, ANSWER_TIMEOUT);
+    }
+
+    /// Adds a line to [`Session::trace`], with the time since the first block; only the last
+    /// ones are kept.
+    fn note(&mut self, line: String) {
+        const KEEP: usize = 40;
+        if self.trace.len() >= KEEP {
+            self.trace.remove(0);
+        }
+        let ms = self.started.elapsed().as_millis();
+        self.trace.push(format!("{ms:>7} ms  {line}"));
     }
 
     /// Throws away whatever the scanner still sends (data of a scan that was cut off); how many
@@ -274,15 +301,46 @@ impl<P: Port> Session<P> {
         self.select_source(feeder)?;
         self.send_scan_param(scan_param)?;
         self.request_block(0)?;
-        let mut data = Vec::new();
+        self.started = Instant::now();
+        // capped: a bad size must not make a huge allocation
+        let mut data = Vec::with_capacity(self.expected_len.min(MAX_EXPECTED));
         loop {
             if cancelled() {
                 break;
             }
-            let (info, size) = self.request_block(4)?;
+            let asked = Instant::now();
+            let (info, size) = match self.request_block(4) {
+                Ok(header) => header,
+                Err(error) => {
+                    self.note(format!("block request failed: {error:?}"));
+                    return Err(error);
+                }
+            };
+            let answered = asked.elapsed().as_millis();
             if size > 0 {
-                data.extend_from_slice(&self.read_block(size)?);
+                let read_at = Instant::now();
+                let block = match self.read_block(size) {
+                    Ok(block) => block,
+                    Err(error) => {
+                        let total = data.len();
+                        let ms = read_at.elapsed().as_millis();
+                        self.note(format!(
+                            "header {answered} ms; block of {size} failed after {ms} ms, total {total}: {error:?}"
+                        ));
+                        return Err(error);
+                    }
+                };
+                let total = data.len() + block.len();
+                let ms = read_at.elapsed().as_millis();
+                self.note(format!(
+                    "write {} header {answered} ms read {ms} ms info {info:#04x} size {size} got {} total {total}",
+                    self.last_write_ms,
+                    block.len()
+                ));
+                data.extend_from_slice(&block);
                 on_data(&data);
+            } else {
+                self.note(format!("info {info:#04x} empty"));
             }
             if is_last_block(info) {
                 break;
