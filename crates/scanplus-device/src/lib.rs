@@ -9,6 +9,6 @@ mod scanner;
 mod usbscan;
 
 #[cfg(windows)]
-pub use canon::{CanonBackend, CanonScanner};
+pub use canon::{CanonBackend, CanonScanner, recover_all};
 pub use demo::{DemoBackend, DemoScanner};
 pub use scanner::{Backend, ScanError, ScanProgress, Scanner, never_cancelled, no_progress};

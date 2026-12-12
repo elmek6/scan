@@ -10,6 +10,12 @@ use scanplus_device::{Backend, CanonBackend, never_cancelled};
 fn main() -> io::Result<()> {
     let scan = std::env::args().any(|arg| arg == "--scan");
     let mut out = io::stdout();
+    if std::env::args().any(|arg| arg == "--recover") {
+        for line in scanplus_device::recover_all() {
+            writeln!(out, "{line}")?;
+        }
+        return Ok(());
+    }
     let backend = CanonBackend;
     let devices = backend.devices();
     writeln!(out, "{} USB scanner(s)", devices.len())?;
@@ -47,7 +53,14 @@ fn main() -> io::Result<()> {
                 for p in pictures {
                     let sum: u64 = p.data.iter().map(|b| u64::from(*b)).sum();
                     let mean = sum as f64 / p.data.len().max(1) as f64;
-                    writeln!(out, "  picture {} x {}, mean {mean:.1}", p.width, p.height)?;
+                    let min = p.data.iter().min().copied().unwrap_or(0);
+                    let max = p.data.iter().max().copied().unwrap_or(0);
+                    let dark = p.data.iter().filter(|b| **b < 200).count();
+                    writeln!(
+                        out,
+                        "  picture {} x {}, mean {mean:.1}, min {min}, max {max}, dark {dark}",
+                        p.width, p.height
+                    )?;
                 }
             }
             Err(error) => writeln!(out, "  scan failed: {error:?}")?,

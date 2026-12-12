@@ -15,7 +15,7 @@ USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 | ✅ | A1 çekirdek modeller | `959579a` | |
 | ✅ | A2 görüntü işleme (`scanplus-raster`), `karsilastir_raster.py` FARK YOK | `c70ec00` | |
 | ✅ | A3 dosya yazma/okuma (`scanplus-io`), `karsilastir_io.py` FARK YOK | `27b5ffa` | |
-| 🔄 | A4 tarayıcılar (`scanplus-device`) | demo bitti (`karsilastir_demo.py` FARK YOK); Canon USB bitti (MF4010 ile gerçek tarama denendi, 2026-12-12); WIA yok | `440867f` | |
+| 🔄 | A4 tarayıcılar (`scanplus-device`) | demo bitti (`karsilastir_demo.py` FARK YOK); Canon USB bitti (MF4010 ile gerçek tarama denendi, 2026-12-12; takılan boru yazılımla toparlanıyor: `list_usb --recover`); WIA yok | `440867f` | |
 | ✅ | B1 ana pencere kabuğu (üç sütun, menüler, araç çubuğu, ayar deposu) | `a7b672e` |
 | ✅ | B2 önizleme ve tarama (prescan/scan iş parçacığında, dpi menüsü, mm kırpma kutusu, Find Originals) | `d2959b7` |
 | ✅ | B3 gruplar ve kartlar (anne/çocuk kart, + ile kesme/yeniden tarama, grup filtresi, sürükleyerek sıralama, kart menüsü, Undo/Redo, Close) | `73277d8` |

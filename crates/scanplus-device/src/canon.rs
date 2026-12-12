@@ -12,7 +12,7 @@ use scanplus_core::model::{BackendKind, Capabilities, ColorMode, DeviceInfo, Sca
 use scanplus_raster::{ColorSpace, Picture};
 
 use crate::scanner::{Backend, ScanError, ScanProgress, Scanner};
-use crate::usbscan::{UsbScanPort, device_ids, scanner_paths};
+use crate::usbscan::{UsbScanPort, device_ids, reset_pipes, scanner_paths};
 
 /// How often the lines scanned so far are reported, to be shown.
 const LIVE_EVERY: Duration = Duration::from_millis(400);
@@ -151,6 +151,28 @@ impl Scanner for CanonScanner {
             Some(picture) => Ok(vec![picture]),
         }
     }
+}
+
+/// Tries to bring back a Canon left stuck by a cut-off scan, without switching it off: resets
+/// the USB pipes, empties what is still coming, aborts, asks the status. One line per device.
+pub fn recover_all() -> Vec<String> {
+    find_ports()
+        .into_iter()
+        .map(|(path, model)| {
+            let pipes = match reset_pipes(&path) {
+                Ok(()) => "pipes reset".to_owned(),
+                Err(why) => format!("pipe reset refused: {why}"),
+            };
+            let answer = match UsbScanPort::open(&path) {
+                Ok(port) => match Session::new(port).recover() {
+                    Ok(_) => "answers again".to_owned(),
+                    Err(error) => format!("still silent: {error}"),
+                },
+                Err(error) => format!("cannot open: {error:?}"),
+            };
+            format!("{}: {pipes}; {answer}", model.name)
+        })
+        .collect()
 }
 
 /// Every Canon we know, by asking each candidate path for its vendor and product id.

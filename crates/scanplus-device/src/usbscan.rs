@@ -30,6 +30,12 @@ use windows_sys::core::GUID;
 
 /// usbscan: vendor id, product id, bcdDevice, language.
 const IOCTL_GET_DEVICE_DESCRIPTOR: u32 = 0x8000_2018;
+/// usbscan: cancels the transfers waiting on a pipe (input: the pipe type).
+const IOCTL_CANCEL_IO: u32 = 0x8000_2004;
+/// usbscan: resets a pipe, clearing a stall (input: the pipe type).
+const IOCTL_RESET_PIPE: u32 = 0x8000_201C;
+/// usbscan pipe type: every pipe.
+const ALL_PIPE: u32 = 3;
 /// The still image device class.
 const GUID_IMAGE: GUID = GUID::from_u128(0x6bdd1fc6_810f_11d0_bec7_08002be2092f);
 /// The usbscan driver's class.
@@ -84,6 +90,43 @@ pub fn device_ids(path: &str) -> Option<(u16, u16)> {
     // SAFETY: `handle` was opened above and is closed once.
     unsafe { CloseHandle(handle) };
     (ok != 0).then_some((descriptor[0], descriptor[1]))
+}
+
+/// Cancels what waits on every pipe of the device at `path` and resets the pipes, clearing a
+/// stall left by a scan that was cut off. Which steps the driver refused is returned.
+pub fn reset_pipes(path: &str) -> Result<(), String> {
+    let handle = open_path(path, 0).ok_or_else(|| format!("Cannot open {path}"))?;
+    let mut refused = Vec::new();
+    for (name, code) in [("cancel", IOCTL_CANCEL_IO), ("reset", IOCTL_RESET_PIPE)] {
+        let pipe = ALL_PIPE;
+        let mut got = 0u32;
+        // SAFETY: `handle` is open and not overlapped; the input is a 4-byte pipe type whose
+        // size is passed; no output buffer; `got` is a valid out pointer.
+        let ok = unsafe {
+            DeviceIoControl(
+                handle,
+                code,
+                (&pipe as *const u32).cast::<c_void>(),
+                4,
+                std::ptr::null_mut(),
+                0,
+                &mut got,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            // SAFETY: GetLastError only reads the calling thread's error code.
+            let error = unsafe { GetLastError() };
+            refused.push(format!("{name} (error {error})"));
+        }
+    }
+    // SAFETY: `handle` was opened above and is closed once.
+    unsafe { CloseHandle(handle) };
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused.join(", "))
+    }
 }
 
 /// The paths of every present device interface of a class; empty when there is none.

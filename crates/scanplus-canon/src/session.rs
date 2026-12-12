@@ -16,6 +16,14 @@ pub const FIRST_TIMEOUT: Duration = Duration::from_secs(2);
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a command is repeated while the scanner says it is busy.
 pub const BUSY_WAIT: Duration = Duration::from_secs(20);
+/// Time limit of the answers while a stuck scanner is brought back: short, it may be dead.
+pub const RECOVER_TIMEOUT: Duration = Duration::from_secs(2);
+/// Most bytes thrown away while a stuck scanner is emptied (a whole A4 at 600 dpi colour).
+const DRAIN_LIMIT: usize = 120 * 1024 * 1024;
+/// Time limit of one read while emptying.
+const DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+/// Size of one read while emptying.
+const DRAIN_CHUNK: usize = 64 * 1024;
 /// Time limit of one write.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Largest answer asked for in one read.
@@ -194,6 +202,31 @@ impl<P: Port> Session<P> {
     /// Stops the session; a failure does not matter.
     pub fn abort(&mut self) {
         let _ = self.exec(Cmd::AbortSession, &[], 0, ANSWER_TIMEOUT);
+    }
+
+    /// Throws away whatever the scanner still sends (data of a scan that was cut off); how many
+    /// bytes came.
+    pub fn drain(&mut self) -> usize {
+        let mut thrown = 0usize;
+        while thrown < DRAIN_LIMIT {
+            match self.port.read(DRAIN_CHUNK, DRAIN_TIMEOUT) {
+                Ok(data) if !data.is_empty() => thrown += data.len(),
+                _ => break,
+            }
+        }
+        thrown
+    }
+
+    /// Brings back a scanner left in the middle of a scan: empties it, aborts the session,
+    /// asks its status. Short time limits; the status answer (or why there is none).
+    pub fn recover(&mut self) -> Result<Vec<u8>, SessionError> {
+        self.drain();
+        let _ = self.exec(Cmd::AbortSession, &[], 0, RECOVER_TIMEOUT);
+        self.drain();
+        match self.status(RECOVER_TIMEOUT) {
+            Err(SessionError::Timeout) => self.status(RECOVER_TIMEOUT),
+            other => other,
+        }
     }
 
     /// Leaves the scanner idle the way Canon's own software does; failures do not matter.
