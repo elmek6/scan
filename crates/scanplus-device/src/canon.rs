@@ -47,6 +47,54 @@ fn to_picture(data: &[u8], raw_w: usize, width: usize, color: bool) -> Option<Pi
     ))
 }
 
+/// The picture of a running scan, converted a piece at a time: each update converts only the
+/// lines that came in since the last one, so a big scan does not convert all of its data again
+/// and again while the scanner waits to be read.
+struct LivePicture {
+    raw_w: usize,
+    width: usize,
+    color: bool,
+    lines: usize,
+    pixels: Vec<u8>,
+}
+
+impl LivePicture {
+    fn new(raw_w: usize, width: usize, color: bool) -> Self {
+        Self {
+            raw_w,
+            width,
+            color,
+            lines: 0,
+            pixels: Vec::new(),
+        }
+    }
+
+    /// The whole lines of `so_far` as a picture; `None` while there is none.
+    fn update(&mut self, so_far: &[u8]) -> Option<Picture> {
+        let line = self.raw_w.checked_mul(if self.color { 3 } else { 1 })?;
+        let start = self.lines.checked_mul(line)?;
+        if let Some(new) = so_far
+            .get(start..)
+            .and_then(|rest| to_picture(rest, self.raw_w, self.width, self.color))
+        {
+            self.lines = self.lines.checked_add(new.height as usize)?;
+            self.pixels.extend_from_slice(&new.data);
+        }
+        (self.lines > 0).then(|| {
+            Picture::from_bytes(
+                u32::try_from(self.width).unwrap_or(u32::MAX),
+                u32::try_from(self.lines).unwrap_or(u32::MAX),
+                if self.color {
+                    ColorSpace::Rgb
+                } else {
+                    ColorSpace::Gray
+                },
+                self.pixels.clone(),
+            )
+        })
+    }
+}
+
 fn capabilities(model: &Model) -> Capabilities {
     let (bed_w, bed_h) = model.bed_mm();
     Capabilities {
@@ -118,18 +166,23 @@ impl Scanner for CanonScanner {
         let mut last_live = Instant::now()
             .checked_sub(LIVE_EVERY)
             .unwrap_or_else(Instant::now);
+        let mut live_every = LIVE_EVERY;
         let mut attempt = |progress: &mut dyn FnMut(&ScanProgress)| {
             let port = UsbScanPort::open(&self.path).map_err(SessionError::from)?;
+            let mut live = LivePicture::new(raw_w as usize, w as usize, color);
             Session::new(port).acquire(
                 request.source == Source::Feeder,
                 &param,
                 &mut |so_far| {
                     let now = Instant::now();
-                    if now.duration_since(last_live) < LIVE_EVERY {
+                    if now.duration_since(last_live) < live_every {
                         return;
                     }
-                    last_live = now;
-                    if let Some(partial) = to_picture(so_far, raw_w as usize, w as usize, color) {
+                    if let Some(partial) = live.update(so_far) {
+                        // The reading must never wait long on the picture: past a tenth of
+                        // the time, it is made less often.
+                        live_every = LIVE_EVERY.max(now.elapsed() * 10);
+                        last_live = Instant::now();
                         progress(&ScanProgress {
                             fraction: (so_far.len() as f64 / want as f64).min(1.0),
                             phase: "Scanning",
@@ -253,6 +306,17 @@ impl Backend for CanonBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_live_picture_grows_like_the_whole_one() {
+        let data: Vec<u8> = (0..60).collect(); // 5 colour lines of 4 raw pixels
+        let mut live = LivePicture::new(4, 3, true);
+        assert!(live.update(&data[..10]).is_none());
+        let first = live.update(&data[..30]).expect("two lines");
+        assert_eq!(first.height, 2);
+        let all = live.update(&data).expect("five lines");
+        assert_eq!(all, to_picture(&data, 4, 3, true).expect("whole"));
+    }
 
     #[test]
     fn gray_lines_are_cut_to_the_width() {

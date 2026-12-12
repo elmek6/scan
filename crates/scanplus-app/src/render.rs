@@ -11,11 +11,6 @@ use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 /// "Actual Size" is itself an approximation, traded for bounded memory and redraw time.
 const MAX_SIDE: u32 = 4000;
 
-/// A padded copy of the part scanned so far is never made bigger than this many bytes; past it
-/// the live view shows just the part scanned so far, unpadded, rather than risk a huge
-/// allocation on every strip.
-const MAX_PAD_BYTES: u64 = 64 * 1024 * 1024;
-
 /// The part of a running scan, scaled down to at most [`MAX_SIDE`] on a side and, when it is
 /// safe to, padded with white paper down to `total_lines` so it grows in place as the scan
 /// head moves (`AGENTS.md` değişmez 5; ScanIt's own `show_live`).
@@ -25,16 +20,19 @@ pub fn live_thumbnail(
     total_lines: u32,
     turn: impl FnOnce(&Picture) -> Picture,
 ) -> Image {
-    let channels = partial.channels() as u64;
-    let full_height = total_lines.max(partial.height);
-    let padded_bytes = u64::from(partial.width) * u64::from(full_height) * channels;
-    let whole = if total_lines > partial.height && padded_bytes <= MAX_PAD_BYTES {
-        partial.padded_to_height(total_lines)
-    } else {
-        partial.clone()
+    let full_height = total_lines.max(partial.height).max(1);
+    // Shrunk first, at the scale of the whole scan, then padded with white paper: a scan of
+    // any size grows in place without a full-size padded copy (ScanIt's own `show_live`).
+    let small = shrunk_for(partial, partial.width.max(full_height));
+    let small_total = (u64::from(small.height) * u64::from(full_height))
+        .div_ceil(u64::from(partial.height.max(1)));
+    let whole = match u32::try_from(small_total) {
+        Ok(lines) if lines > small.height && lines <= MAX_SIDE.saturating_mul(2) => {
+            small.padded_to_height(lines)
+        }
+        _ => small,
     };
-    // turned after shrinking: a few million pixels at most, however big the scan
-    as_image(&turn(&shrunk(&whole)))
+    as_image(&turn(&whole))
 }
 
 /// `picture`, shrunk (nearest-neighbour: a thumbnail for the screen, not a file compared
@@ -47,8 +45,13 @@ pub fn thumbnail(picture: &Picture) -> Image {
 
 /// An RGB copy of `picture` no bigger than [`MAX_SIDE`] on a side (nearest-neighbour).
 fn shrunk(picture: &Picture) -> Picture {
+    shrunk_for(picture, picture.width.max(picture.height))
+}
+
+/// `picture` shrunk at the scale that brings a side of `longest` pixels to [`MAX_SIDE`].
+fn shrunk_for(picture: &Picture, longest: u32) -> Picture {
     let (src_w, src_h) = (picture.width.max(1), picture.height.max(1));
-    let scale = (f64::from(MAX_SIDE) / f64::from(src_w.max(src_h))).min(1.0);
+    let scale = (f64::from(MAX_SIDE) / f64::from(longest.max(src_w).max(src_h))).min(1.0);
     let dst_w = ((f64::from(src_w) * scale).round() as u32).max(1);
     let dst_h = ((f64::from(src_h) * scale).round() as u32).max(1);
     let rgb = picture.to_rgb();
@@ -111,5 +114,15 @@ mod tests {
         let partial = Picture::filled(4, 2, ColorSpace::Gray, &[0]);
         let image = live_thumbnail(&partial, 8, Picture::clone);
         assert_eq!(image.size().height, 8);
+    }
+
+    #[test]
+    fn a_huge_partial_scan_is_padded_too() {
+        // 600 dpi colour, the whole bed: the first tenth keeps its place on the bed
+        let partial = Picture::filled(5102, 700, ColorSpace::Rgb, &[0, 0, 0]);
+        let image = live_thumbnail(&partial, 7016, Picture::clone);
+        let (w, h) = thumbnail_size(5102, 7016);
+        assert_eq!(image.size().width, w);
+        assert!(image.size().height.abs_diff(h) <= 1);
     }
 }

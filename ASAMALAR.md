@@ -70,6 +70,11 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - ScanIt'in kayıt defteri ayarları ilk açılışta `reg query /s` ile devralınıyor (ana, `adjust\`,
   `print\`; REG_DWORD sayıları dahil). Print ayarlarının değerleri ScanIt'te hiç yazılmadıysa yok.
 
+## Bilinen sapmalar
+
+- **Canon görüntü verisi büyük parçalarla okunur** (Rust 0x10000, Python 0x1000; komut baytları
+  aynı). 600 dpi renkte 4 KB'lık okumalar yetişemedi, tarayıcı boruyu durdurdu (error 31, 2026-12-12).
+
 ## Maliyet
 
 | Tarih | Not |
