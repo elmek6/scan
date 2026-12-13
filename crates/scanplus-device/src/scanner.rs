@@ -11,6 +11,27 @@ pub enum ScanError {
     Cancelled,
     /// The scanner could not be reached or refused the request; shown to the user as-is.
     Failed(String),
+    /// It failed and the scanner stayed silent even after being reset: it needs another
+    /// reset (Refresh) or switching off and on. Shown to the user as-is.
+    Stuck(String),
+}
+
+impl std::fmt::Display for ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => write!(f, "Stopped."),
+            Self::Failed(message) | Self::Stuck(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+/// What resetting one scanner gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recovery {
+    /// Whether the scanner answers again.
+    pub answers: bool,
+    /// What was done and what came back, for the log.
+    pub note: String,
 }
 
 /// Reported while a scan is running.
@@ -62,6 +83,12 @@ pub trait Backend {
 
     /// The devices this backend can currently see.
     fn devices(&self) -> Vec<DeviceInfo>;
+
+    /// Brings back scanners left stuck by a cut-off scan (clears the pipes, empties them,
+    /// aborts); one per device tried. Nothing to do by default.
+    fn recover(&self) -> Vec<Recovery> {
+        Vec::new()
+    }
 
     /// Opens a device found by [`Backend::devices`].
     fn open(&self, info: &DeviceInfo) -> Result<Box<dyn Scanner>, ScanError>;

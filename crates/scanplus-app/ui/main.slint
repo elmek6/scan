@@ -1445,6 +1445,8 @@ export component MainWindow inherits Window {
     }
     in property <string> size-text;
     in property <string> status-text;
+    // a scan failed and the scanner stayed silent: a warning in the status bar resets it
+    in property <bool> scanner-stuck;
     in property <bool> progress-visible;
     in property <float> progress-fraction;
 
@@ -2798,6 +2800,25 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 padding: 3px;
                 spacing: 8px;
+                if root.scanner-stuck: Rectangle {
+                    width: stuck-text.preferred-width + 10px;
+                    border-radius: 2px;
+                    border-width: 1px;
+                    background: stuck-touch.pressed ? Colors.pressed : stuck-touch.has-hover ? Colors.hover : transparent;
+                    border-color: stuck-touch.has-hover ? Colors.hover-edge : transparent;
+                    stuck-text := Text {
+                        text: "⚠ Reset scanner";
+                        color: #c00000;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    stuck-touch := TouchArea {
+                        clicked => {
+                            root.refresh-devices();
+                        }
+                    }
+                }
                 Text {
                     horizontal-stretch: 1;
                     text: root.status-text;

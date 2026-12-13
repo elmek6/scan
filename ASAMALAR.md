@@ -44,6 +44,7 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - **Canon MF4010 renkli yoğun sayfada yarıda kalıyor** (error 31; 600 dpi %2-18, 300 dpi bazen geçiyor bazen %30-70). Tarayıcı her blok isteğine
   ~15 ms'de cevap veriyor (~3,4 MB/s); tampon taşıyor. Bizim tarafta gecikme yok (`SCANPLUS_TRACE=1`
   ile `list_usb --scan --dpi 600`). Çözüm için Canon'un kendi sürücüsünün parametreleri gerekebilir.
+  Kopmadan sonra tam toparlama yapılıyor; cihaz sessiz kalırsa durum çubuğunda "⚠ Reset scanner", Refresh de önce toparlıyor (2026-12-13).
 
 - **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" doğru boyutta ama büyütülmüş
   küçük kopyayı gösterir (dosya tam). Ctrl basılıyken imleç açık el olmuyor.

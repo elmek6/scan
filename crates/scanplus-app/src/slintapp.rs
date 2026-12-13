@@ -198,6 +198,11 @@ struct AppState {
     new_ruler: Ruler,
     /// The Percentage of the settings (ScanIt's own `ruler_percent`).
     ruler_percent: f64,
+    /// A scan failed and the scanner stayed silent: the status bar shows a warning that
+    /// resets it.
+    scanner_stuck: bool,
+    /// The scanners are being reset (off the UI thread).
+    resetting: bool,
     /// The lines of the menu Rust opened last.
     rust_menu: Vec<MenuCommand>,
     /// The view shows the scan turned as a line of the angle menu would turn it, not as it is.
@@ -466,7 +471,7 @@ fn tool_items(
 /// Whether a command can actually run right now, on top of its static availability
 /// (ScanIt's own `update_buttons`).
 fn runtime_ready(action: Action, st: &AppState) -> bool {
-    let busy = st.job.is_some();
+    let busy = st.job.is_some() || st.resetting;
     let session = &st.session;
     match action {
         Action::Prescan => st.capabilities.is_some() && !busy,
@@ -563,7 +568,7 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
             }
             return;
         }
-        Action::FindScanners => refresh_devices(window, state),
+        Action::FindScanners => reset_and_refresh(window, state),
         Action::Prescan => start_or_abort(window, state),
         Action::Abort => {
             if let Some(job) = &lock(state).job {
@@ -724,6 +729,52 @@ fn refresh_devices(window: &MainWindow, state: &SharedState) {
         "".into()
     });
     refresh_capabilities(window, state);
+}
+
+/// Refresh: first brings back scanners left stuck by a cut-off scan (off the UI thread: a
+/// silent scanner takes seconds), then finds the scanners again.
+fn reset_and_refresh(window: &MainWindow, state: &SharedState) {
+    {
+        let mut st = lock(state);
+        if st.resetting || st.job.is_some() {
+            return;
+        }
+        st.resetting = true;
+    }
+    refresh_commands(window, state);
+    say(window, "Resetting the scanner...");
+    let weak = window.as_weak();
+    let state = Arc::clone(state);
+    let demo = demo_only();
+    std::thread::spawn(move || {
+        let recoveries: Vec<_> = backends(demo)
+            .iter()
+            .flat_map(|backend| backend.recover())
+            .collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            for recovery in &recoveries {
+                log_line(&format!("scanner reset: {}", recovery.note));
+            }
+            let stuck = recoveries.iter().any(|r| !r.answers);
+            {
+                let mut st = lock(&state);
+                st.resetting = false;
+                st.scanner_stuck = stuck;
+            }
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            window.set_scanner_stuck(stuck);
+            refresh_devices(&window, &state);
+            if stuck {
+                say(
+                    &window,
+                    "The scanner does not answer. Switch it off and on, then press Refresh.",
+                );
+            }
+            refresh_commands(&window, &state);
+        });
+    });
 }
 
 /// Opens the selected device just to read its capabilities (bed size, resolutions, modes),
@@ -3462,6 +3513,20 @@ fn finish_scan(window: &MainWindow, state: &SharedState, result: Result<Vec<Pict
             say(window, &message);
             ask(window, &message, Ask::Ok);
         }
+        (Err(ScanError::Stuck(message)), _) => {
+            log_line(&format!("scan failed, scanner silent: {message}"));
+            lock(state).scanner_stuck = true;
+            window.set_scanner_stuck(true);
+            let message = format!(
+                "{message}\n\nThe scanner does not answer now. Press the warning sign in the \
+                 status bar (or Refresh) to reset it; if that does not help, switch it off and on."
+            );
+            say(
+                window,
+                "The scanner does not answer. Press the warning sign to reset it.",
+            );
+            ask(window, &message, Ask::Ok);
+        }
     }
     refresh_session(window, state);
     let tool = lock(state).tool;
@@ -3673,6 +3738,8 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
         rust_menu: Vec::new(),
         angle_shown: false,
         number: None,
+        scanner_stuck: false,
+        resetting: false,
     }));
 
     // ------------------------------------------------------------------ menus
@@ -3776,7 +3843,7 @@ pub fn run(demo_only: bool) -> Result<(), slint::PlatformError> {
     ])));
     window.set_source_visible(false);
     refresh_devices(&window, &state);
-    on!(window, state, on_refresh_devices, |w, s| refresh_devices(
+    on!(window, state, on_refresh_devices, |w, s| reset_and_refresh(
         &w, s
     ));
     on!(

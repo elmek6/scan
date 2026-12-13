@@ -18,8 +18,8 @@ fn main() -> io::Result<()> {
         .and_then(|d| d.parse().ok())
         .unwrap_or(75);
     if std::env::args().any(|arg| arg == "--recover") {
-        for line in scanplus_device::recover_all() {
-            writeln!(out, "{line}")?;
+        for recovery in scanplus_device::recover_all() {
+            writeln!(out, "{}", recovery.note)?;
         }
         return Ok(());
     }

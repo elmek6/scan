@@ -11,7 +11,7 @@ use scanplus_canon::{
 use scanplus_core::model::{BackendKind, Capabilities, ColorMode, DeviceInfo, ScanRequest, Source};
 use scanplus_raster::{ColorSpace, Picture};
 
-use crate::scanner::{Backend, ScanError, ScanProgress, Scanner};
+use crate::scanner::{Backend, Recovery, ScanError, ScanProgress, Scanner};
 use crate::usbscan::{UsbScanPort, device_ids, reset_pipes, scanner_paths};
 
 /// How often the lines scanned so far are reported, to be shown.
@@ -205,17 +205,21 @@ impl Scanner for CanonScanner {
         };
         let data = match attempt(progress) {
             // A scanner left stuck by an earlier cut-off scan does not answer the first
-            // command: clear its pipes and try once more.
+            // command: clear its pipes, empty it and try once more.
             Err(SessionError::Timeout) => {
-                let _ = reset_pipes(&self.path);
+                let _ = recover_path(&self.path);
                 attempt(progress)
             }
             other => other,
         };
         let data = data.map_err(|error| {
-            // Whatever went wrong, do not leave the pipes stalled for the next scan.
-            let _ = reset_pipes(&self.path);
-            scan_error(error)
+            // Whatever went wrong, do not leave the scanner stuck for the next scan: clear the
+            // pipes, empty what is still coming, abort. If it stays silent, say so.
+            if recover_path(&self.path).answers {
+                scan_error(error)
+            } else {
+                ScanError::Stuck(scan_error(error).to_string())
+            }
         })?;
 
         match to_picture(&data, raw_w as usize, w as usize, color) {
@@ -228,25 +232,35 @@ impl Scanner for CanonScanner {
 }
 
 /// Tries to bring back a Canon left stuck by a cut-off scan, without switching it off: resets
-/// the USB pipes, empties what is still coming, aborts, asks the status. One line per device.
-pub fn recover_all() -> Vec<String> {
+/// the USB pipes, empties what is still coming, aborts, asks the status. One per device.
+pub fn recover_all() -> Vec<Recovery> {
     find_ports()
         .into_iter()
         .map(|(path, model)| {
-            let pipes = match reset_pipes(&path) {
-                Ok(()) => "pipes reset".to_owned(),
-                Err(why) => format!("pipe reset refused: {why}"),
-            };
-            let answer = match UsbScanPort::open(&path) {
-                Ok(port) => match Session::new(port).recover() {
-                    Ok(_) => "answers again".to_owned(),
-                    Err(error) => format!("still silent: {error}"),
-                },
-                Err(error) => format!("cannot open: {error:?}"),
-            };
-            format!("{}: {pipes}; {answer}", model.name)
+            let mut recovery = recover_path(&path);
+            recovery.note = format!("{}: {}", model.name, recovery.note);
+            recovery
         })
         .collect()
+}
+
+/// [`recover_all`] for the device at `path`.
+fn recover_path(path: &str) -> Recovery {
+    let pipes = match reset_pipes(path) {
+        Ok(()) => "pipes reset".to_owned(),
+        Err(why) => format!("pipe reset refused: {why}"),
+    };
+    let (answers, answer) = match UsbScanPort::open(path) {
+        Ok(port) => match Session::new(port).recover() {
+            Ok(_) => (true, "answers again".to_owned()),
+            Err(error) => (false, format!("still silent: {error}")),
+        },
+        Err(error) => (false, format!("cannot open: {error:?}")),
+    };
+    Recovery {
+        answers,
+        note: format!("{pipes}; {answer}"),
+    }
 }
 
 /// Every Canon we know, by asking each candidate path for its vendor and product id.
@@ -295,6 +309,10 @@ impl Backend for CanonBackend {
                 }
             })
             .collect()
+    }
+
+    fn recover(&self) -> Vec<Recovery> {
+        recover_all()
     }
 
     fn open(&self, info: &DeviceInfo) -> Result<Box<dyn Scanner>, ScanError> {
