@@ -2,6 +2,13 @@
 
 Durum: 2026-12-13, commit `741cce3`. Açık kalem (`ASAMALAR.md`).
 
+## 2026-12-13 akşam: ölçümler geçersiz
+
+Yukarıdaki ölçümlerin hepsi tarayıcı **Etron USB 3.0 ek denetleyicisine** (PCI 1B6F:7023) takılıyken
+yapıldı; o sırada VueScan de %10'da takıldı. Kablo Intel'in USB 2.0 girişine alındı. Python ScanIt
+orada 300 dpi'yi duraklaya duraklaya bitirdi, Scan+ yine koptu. Blok okuma Python'la birebir aynı
+hale (0x1000'lik parçalar) geri alındı; ölçümler Intel girişinde yeniden yapılacak.
+
 ## Belirti
 
 - Renkli, yoğun sayfada tarama ortada kopuyor: `ReadFile` → Win32 error 31. Beyaz sayfada sorun yok.

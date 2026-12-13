@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use crate::error::CanonError;
 use crate::protocol::{
-    Cmd, activate_data, block_read_chunk, block_request, check_answer, is_last_block, make_command,
-    parse_block_header, select_source_data,
+    Cmd, activate_data, block_request, check_answer, is_last_block, make_command,
+    parse_block_header, read_chunk, select_source_data,
 };
 
 /// The first command after sleep may be swallowed: it gets a short time limit.
@@ -205,7 +205,7 @@ impl<P: Port> Session<P> {
     pub fn read_block(&mut self, size: usize) -> Result<Vec<u8>, SessionError> {
         let mut out = Vec::with_capacity(size);
         while out.len() < size {
-            let chunk = block_read_chunk(size - out.len());
+            let chunk = read_chunk(size - out.len());
             let data = self.port.read(chunk, ANSWER_TIMEOUT)?;
             if data.is_empty() {
                 break;

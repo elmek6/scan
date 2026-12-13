@@ -77,7 +77,6 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 
 ## Bilinen sapmalar
 
-- **Canon görüntü bloğu tek okumada alınır** (Python/SANE 0x1000'lik parçalarla; komut baytları aynı).
   Parça parça okumada 300 dpi daha erken kopuyordu; sorunu çözmüyor, yalnızca azaltıyor. 2026-12-13.
 
 ## Maliyet

@@ -184,18 +184,6 @@ pub fn is_last_block(info: u8) -> bool {
     info & 0x38 != 0
 }
 
-/// How many bytes one read of image data asks for when `left` bytes of a block are still to
-/// come: the whole rest of the block (cut to a multiple of 512, like [`read_chunk`]). Python and
-/// SANE read 0x1000 at a time; the MF4010's buffer is small and overflowed (error 31) when the
-/// block came in many small reads (`ASAMALAR.md > Bilinen sapmalar`).
-pub fn block_read_chunk(left: usize) -> usize {
-    if left < MIN_CHUNK {
-        left
-    } else {
-        left - left % MIN_CHUNK
-    }
-}
-
 /// How many bytes one read asks for when `left` bytes of a block are still to come.
 pub fn read_chunk(left: usize) -> usize {
     if left >= MAX_CHUNK {

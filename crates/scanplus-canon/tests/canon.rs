@@ -130,13 +130,6 @@ fn unknown_block_status_is_refused() {
 }
 
 #[test]
-fn image_blocks_are_read_whole() {
-    assert_eq!(scanplus_canon::block_read_chunk(100), 100);
-    assert_eq!(scanplus_canon::block_read_chunk(61_440), 61_440);
-    assert_eq!(scanplus_canon::block_read_chunk(0x3FF), 0x200);
-}
-
-#[test]
 fn read_chunks_follow_the_rules() {
     assert_eq!(read_chunk(0), 0);
     assert_eq!(read_chunk(100), 100);
