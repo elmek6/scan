@@ -574,6 +574,12 @@ fn dispatch(window: &MainWindow, action: Action, state: &SharedState) {
             if let Some(job) = &lock(state).job {
                 job.cancel();
             }
+            // A stuck scanner never reaches the point where Abort is looked at: the warning
+            // that resets it (and so ends the waiting read) is offered at once.
+            if !demo_only() {
+                lock(state).scanner_stuck = true;
+                window.set_scanner_stuck(true);
+            }
             say(window, "Stopping...");
         }
         Action::FindOriginals => find_originals(window, state),
@@ -736,7 +742,8 @@ fn refresh_devices(window: &MainWindow, state: &SharedState) {
 fn reset_and_refresh(window: &MainWindow, state: &SharedState) {
     {
         let mut st = lock(state);
-        if st.resetting || st.job.is_some() {
+        // a running scan is no reason to wait: resetting ends a read the scanner never answers
+        if st.resetting {
             return;
         }
         st.resetting = true;
@@ -765,7 +772,10 @@ fn reset_and_refresh(window: &MainWindow, state: &SharedState) {
                 return;
             };
             window.set_scanner_stuck(stuck);
-            refresh_devices(&window, &state);
+            // a scan that was running ends by itself now; leave its device as it is
+            if lock(&state).job.is_none() {
+                refresh_devices(&window, &state);
+            }
             if stuck {
                 say(
                     &window,
@@ -3448,6 +3458,11 @@ fn finish_scan(window: &MainWindow, state: &SharedState, result: Result<Vec<Pict
     };
     window.set_progress_visible(false);
     lock(state).view = None;
+    if matches!(result, Ok(_) | Err(ScanError::Cancelled)) {
+        // it answered: whatever was stuck before is gone
+        lock(state).scanner_stuck = false;
+        window.set_scanner_stuck(false);
+    }
     match (result, kind) {
         (Ok(images), Some(JobKind::Preview { full, settings })) => {
             if let Some(picture) = images.into_iter().next() {
