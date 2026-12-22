@@ -30,7 +30,7 @@ listedeki ilk `Durum: boş` işi al. Bir oturumda **tek iş**.
      `git commit -a` **yasak**.
    - `git stash`, `git reset`, `git checkout -- <dosya>`, `git restore`, `git clean`, `git rebase`,
      dal değiştirme **yasak**. Başkasının değişikliğini geri alma, biçimlendirme.
-   - Push yok, uzak depo yok.
+   - Push yok.
 7. Denetimleri **yalnızca kendi crate'in için** çalıştır (ana oturumun yarım işi seni bağlamaz):
    ```
    cargo fmt -p <crate> --check

@@ -63,7 +63,7 @@ Kurallar:
 3. **Exe adı `Scan+.exe`** (2026-10-25). Cargo ikilisi `scanplus` (crate adında `+` olamaz);
    `Derle.bat` onu `target\dist\Scan+\Scan+.exe` olarak kopyalar, kısayollar onu açar.
    Pencere başlığı ve ürün adı "Scan+".
-4. **Aşamalı**: her aşama sonunda çalışan program + yerel commit. Push yok, uzak depo yok.
+4. **Aşamalı**: her aşama sonunda çalışan program + yerel commit. Uzak depo: `origin` = github.com/elmek6/scan (herkese açık); push yalnızca kullanıcı isteyince.
 5. Bir parça bilinçli olarak sonraya bırakılabilir; bırakılan şey `ASAMALAR.md > Açık kalemler`'e
    yazılır, sessizce unutulmaz.
 
