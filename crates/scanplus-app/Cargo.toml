@@ -1,6 +1,6 @@
 [package]
 name = "scanplus-app"
-description = "The interface of Scan+: a Slint window over the scanning session"
+description = "The interface of Scan+: an iced window over the scanning session"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,7 +23,8 @@ scanplus-print = { path = "../scanplus-print" }
 scanplus-settings = { path = "../scanplus-settings" }
 scanplus-io = { path = "../scanplus-io" }
 scanplus-device = { path = "../scanplus-device" }
-slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "raw-window-handle-06"] }
+iced = { version = "0.14.0", default-features = false, features = ["advanced", "canvas", "wgpu", "tiny-skia", "crisp", "web-colors", "image-without-codecs", "thread-pool"] }
+png = "0.18"
 rfd = "0.16"
 clipboard-win = "5"
 
@@ -39,11 +40,15 @@ windows-sys = { version = "0.61", default-features = false, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[build-dependencies]
-slint-build = "1.18.1"
-
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
+[dev-dependencies]
+# window-free drawing for the picture tests (`src/headless.rs`)
+iced_renderer = { version = "0.14", default-features = false }
+iced_runtime = "0.14"
+iced_tiny_skia = { version = "0.14", default-features = false }
+tiny-skia = "0.11"
 
 [lints]
 workspace = true

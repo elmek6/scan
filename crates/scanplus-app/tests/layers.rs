@@ -56,8 +56,8 @@ const NO_OUTSIDE: &[&str] = &["scanplus-raster"];
 
 /// Outside crates that belong to some layers only: (dependency, the levels that may use it).
 const CONFINED: &[(&str, &[u8])] = &[
-    ("slint", &[4]),
-    ("slint-build", &[4]),
+    ("iced", &[4]),
+    ("slint", &[]),
     ("rfd", &[4]),
     ("clipboard-win", &[4]),
     ("winresource", &[4]),
@@ -67,7 +67,7 @@ const CONFINED: &[(&str, &[u8])] = &[
     ("windows", &[2]),
     ("windows-sys", &[2, 4]),
     ("image", &[2]),
-    ("png", &[2]),
+    ("png", &[2, 4]),
     ("tiff", &[2]),
     ("fax", &[2]),
     ("pdf-writer", &[2]),

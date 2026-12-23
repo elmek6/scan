@@ -50,21 +50,6 @@ pub enum Pointer {
     Rising,
 }
 
-impl Pointer {
-    /// The number the window's `crop-pointer` property takes.
-    #[must_use]
-    pub fn index(self) -> i32 {
-        match self {
-            Self::Cross => 0,
-            Self::Move => 1,
-            Self::Horizontal => 2,
-            Self::Vertical => 3,
-            Self::Falling => 4,
-            Self::Rising => 5,
-        }
-    }
-}
-
 impl Grip {
     /// Which edges it moves: (left, top, right, bottom).
     fn edges(self) -> (bool, bool, bool, bool) {

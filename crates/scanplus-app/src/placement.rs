@@ -123,6 +123,12 @@ fn window_titled(title: &str) -> Option<windows_sys::Win32::Foundation::HWND> {
     (!search.found.is_null()).then_some(search.found)
 }
 
+/// The window titled `title`, as the number Windows' own windows take for their owner.
+#[must_use]
+pub fn window_handle(title: &str) -> Option<std::num::NonZeroIsize> {
+    std::num::NonZeroIsize::new(window_titled(title)? as isize)
+}
+
 /// Where the window titled `title` is now, frame included; `None` while it is minimized or
 /// maximized (its own size is then not what to keep).
 #[must_use]

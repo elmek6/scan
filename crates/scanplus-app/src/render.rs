@@ -1,10 +1,10 @@
-//! Turning a `Picture` into something Slint can show: a size-capped RGB thumbnail. The view
+//! Turning a `Picture` into something the window can show: a size-capped RGB thumbnail. The view
 //! only ever holds a thumbnail, so a scan at a very high dpi cannot blow up the window's redraw
 //! time or, while it is still growing, its memory (`AGENTS.md`: bounded sizes). The picture
 //! kept for saving is never touched here; this module only ever makes a smaller copy of it.
 
+use iced::widget::image::Handle;
 use scanplus_raster::{ColorSpace, Picture};
-use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 /// No thumbnail shown in the view is wider or taller than this, in pixels. Big enough that an
 /// ordinary preview or scan (up to a few hundred dpi) is shown at its own resolution; past it
@@ -19,7 +19,7 @@ pub fn live_thumbnail(
     partial: &Picture,
     total_lines: u32,
     turn: impl FnOnce(&Picture) -> Picture,
-) -> Image {
+) -> (Handle, (u32, u32)) {
     let full_height = total_lines.max(partial.height).max(1);
     // Shrunk first, at the scale of the whole scan, then padded with white paper: a scan of
     // any size grows in place without a full-size padded copy (ScanIt's own `show_live`).
@@ -32,14 +32,15 @@ pub fn live_thumbnail(
         }
         _ => small,
     };
-    as_image(&turn(&whole))
+    let turned = turn(&whole);
+    (as_image(&turned), (turned.width, turned.height))
 }
 
 /// `picture`, shrunk (nearest-neighbour: a thumbnail for the screen, not a file compared
 /// against Python's output) so neither side exceeds [`MAX_SIDE`]; `picture` itself is left
 /// untouched, at its own resolution, for whatever uses it afterwards.
 #[must_use]
-pub fn thumbnail(picture: &Picture) -> Image {
+pub fn thumbnail(picture: &Picture) -> Handle {
     as_image(&shrunk(picture))
 }
 
@@ -72,11 +73,19 @@ fn shrunk_for(picture: &Picture, longest: u32) -> Picture {
     Picture::from_bytes(dst_w, dst_h, ColorSpace::Rgb, data)
 }
 
-fn as_image(picture: &Picture) -> Image {
+fn as_image(picture: &Picture) -> Handle {
     let rgb = picture.to_rgb();
-    Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
-        &rgb.data, rgb.width, rgb.height,
-    ))
+    handle(rgb.width, rgb.height, &rgb.data)
+}
+
+/// Pixels of red, green and blue as a picture of the window.
+#[must_use]
+pub fn handle(width: u32, height: u32, rgb: &[u8]) -> Handle {
+    let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+    for &[r, g, b] in rgb.as_chunks::<3>().0 {
+        rgba.extend_from_slice(&[r, g, b, 255]);
+    }
+    Handle::from_rgba(width, height, rgba)
 }
 
 /// The pixel size [`thumbnail`] (or [`live_thumbnail`]) would draw `picture` at.
@@ -98,8 +107,10 @@ mod tests {
     fn a_small_picture_keeps_its_size() {
         let pic = Picture::filled(10, 20, ColorSpace::Rgb, &[1, 2, 3]);
         assert_eq!(thumbnail_size(10, 20), (10, 20));
-        let image = thumbnail(&pic);
-        assert_eq!((image.size().width, image.size().height), (10, 20));
+        let Handle::Rgba { width, height, .. } = thumbnail(&pic) else {
+            panic!("a picture made of pixels");
+        };
+        assert_eq!((width, height), (10, 20));
     }
 
     #[test]
@@ -112,17 +123,17 @@ mod tests {
     #[test]
     fn live_thumbnail_pads_a_small_partial_scan_white() {
         let partial = Picture::filled(4, 2, ColorSpace::Gray, &[0]);
-        let image = live_thumbnail(&partial, 8, Picture::clone);
-        assert_eq!(image.size().height, 8);
+        let (_, size) = live_thumbnail(&partial, 8, Picture::clone);
+        assert_eq!(size.1, 8);
     }
 
     #[test]
     fn a_huge_partial_scan_is_padded_too() {
         // 600 dpi colour, the whole bed: the first tenth keeps its place on the bed
         let partial = Picture::filled(5102, 700, ColorSpace::Rgb, &[0, 0, 0]);
-        let image = live_thumbnail(&partial, 7016, Picture::clone);
+        let (_, size) = live_thumbnail(&partial, 7016, Picture::clone);
         let (w, h) = thumbnail_size(5102, 7016);
-        assert_eq!(image.size().width, w);
-        assert!(image.size().height.abs_diff(h) <= 1);
+        assert_eq!(size.0, w);
+        assert!(size.1.abs_diff(h) <= 1);
     }
 }

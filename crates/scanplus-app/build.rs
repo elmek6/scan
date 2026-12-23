@@ -1,12 +1,7 @@
-//! Compiles the Slint interface and puts the program's icon (and its name) into the
-//! executable, so Explorer, the taskbar and shortcuts show it. The icon part is Windows only.
+//! Puts the program's icon (and its name) into the
+//! executable, so Explorer, the taskbar and shortcuts show it. Windows only.
 
 fn main() {
-    println!("cargo:rerun-if-changed=ui");
-    if let Err(error) = slint_build::compile("ui/main.slint") {
-        eprintln!("the Slint interface did not compile: {error}");
-        std::process::exit(1);
-    }
     println!("cargo:rerun-if-changed=../../assets/app/scanplus.ico");
     #[cfg(windows)]
     {
