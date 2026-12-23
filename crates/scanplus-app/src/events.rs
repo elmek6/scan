@@ -22,6 +22,8 @@ use crate::window::{
 const NEAR: f32 = 7.0;
 /// How far a card is dragged before it is not a click any more.
 const CARD_SLACK: f32 = 6.0;
+/// How near the card list's top or bottom a dragged card scrolls it.
+const EDGE: f32 = 30.0;
 /// The bar between two columns.
 pub const SPLITTER: f32 = 5.0;
 /// The menu bar and the toolbar above the middle view.
@@ -638,6 +640,12 @@ fn dragged(window: &mut MainWindow, x: f32, y: f32) {
             let moved = moved || (free && (y - from).abs() > CARD_SLACK);
             window.drag = Some(Drag::Card { index, from, moved });
             window.card_shift = if moved { y - from } else { 0.0 };
+            // near the list's top or bottom edge it scrolls (ScanIt's own `_drag_to`)
+            if moved && y < MENU_BAR + TOOLBAR + EDGE {
+                window.cards_scroll_by = -20.0;
+            } else if moved && y > window.height - STATUS - TOOLBAR - EDGE {
+                window.cards_scroll_by = 20.0;
+            }
         }
         None => {}
     }

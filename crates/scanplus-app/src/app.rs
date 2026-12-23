@@ -1,7 +1,7 @@
 //! The iced program: one window that draws [`MainWindow`], feeds what the person does to
 //! `events`, and listens for keys, the mouse and work done beside it (`later`).
 
-use iced::widget::{Space, column, container, mouse_area, row, stack};
+use iced::widget::{Space, column, container, mouse_area, row, scrollable, stack};
 use iced::{Element, Length, Size, Subscription, Task, event, keyboard, mouse};
 
 use crate::desk::{self, SharedState};
@@ -12,6 +12,8 @@ use crate::{cardview, icons, later, look, paneview, popups, printview, saveview,
 
 /// The box of the number question.
 pub const NUMBER_ID: iced::widget::Id = iced::widget::Id::new("number");
+/// The list of cards.
+pub const CARDS_ID: iced::widget::Id = iced::widget::Id::new("cards");
 
 /// The window and its session.
 pub struct App {
@@ -38,6 +40,11 @@ impl App {
                 iced::widget::operation::focus(NUMBER_ID),
                 iced::widget::operation::select_all(NUMBER_ID),
             ]);
+        }
+        let by = std::mem::take(&mut self.window.cards_scroll_by);
+        if by != 0.0 {
+            let by = scrollable::AbsoluteOffset { x: 0.0, y: by };
+            return iced::widget::operation::scroll_by(CARDS_ID, by);
         }
         Task::none()
     }

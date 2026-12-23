@@ -3742,11 +3742,7 @@ pub fn demo_group(window: &mut MainWindow, state: &SharedState) {
         settings,
     };
     lock(state).job_kind = Some(kind);
-    let picture = Picture::filled(
-        850,
-        1169,
-        scanplus_raster::ColorSpace::Rgb,
-        &[230, 225, 210],
-    );
+    let bed = lock(state).bed();
+    let picture = scanplus_raster::render_sheet(bed, 100, 0, i64::MAX / 2);
     finish_scan(window, state, Ok(vec![picture]));
 }

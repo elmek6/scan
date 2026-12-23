@@ -1,6 +1,6 @@
 //! What the window shows, as plain data ([`MainWindow`]), and what the person can tell it
 //! ([`Message`]). The logic (`desk`, `events`) writes the first and answers the second; the view
-//! modules (`shellview`, `sideview`, `cardview`, `paneview`, `saveview`, `printview`, `popups`)
+//! modules (`sideview`, `cardview`, `paneview`, `saveview`, `printview`, `popups`)
 //! only draw the first and send the second.
 
 use iced::widget::image::Handle;
@@ -536,6 +536,8 @@ pub struct MainWindow {
     pub cards_locked: bool,
     pub cards_adding: bool,
     pub cards_scroll: f32,
+    /// The list is to be scrolled by this much (px): a card is dragged near its edge.
+    pub cards_scroll_by: f32,
     pub right_width: f32,
     pub drag: Option<Drag>,
     /// How far the dragged card is from its place.
