@@ -12,7 +12,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 keys  "{F5}"          # SendKeys sözdizimi
 #   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 rect                  # sol üst sağ alt
 #
-# Programı `target\dist\Scan+\Scan+.exe --demo` ile aç; iş bitince kapat. Kişisel veri kuralı
+# Programı `portable\Scan+.exe --demo` ile aç; iş bitince kapat. Kişisel veri kuralı
 # geçerli: gerçek tarama görüntüsü varken görüntü alma.
 
 param([string]$Verb = 'rect', [string[]]$Rest = @())

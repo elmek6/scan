@@ -51,7 +51,7 @@ Notlar:
   `later::post` ile döner. Resimler `Arc` içinde, yerinde değiştirilmez
   (Python'daki "yenisi atanır" kuralı) → Undo/Redo anlık görüntüsü ucuz.
 - Exe adı `Scan+.exe` (kullanıcı kararı). Cargo ikilisi `scanplus` (crate adında `+` olamaz),
-  `Derle.bat` onu `target\dist\Scan+\Scan+.exe` olarak kopyalar. Python'un `ScanIt.exe`'siyle
+  `Derle.bat` onu `portable\Scan+.exe` olarak kopyalar. Python'un `ScanIt.exe`'siyle
   karışmaz: iki `Derle.bat` birbirinin programını `taskkill` ile kapatmaz.
 
 ## 3. Kütüphaneler

@@ -65,7 +65,7 @@ Kurallar:
 2. **Arayüz: saf Rust, iced 0.14** (2026-12-23; önceki karar Slint'ti, kardeş proje PDF Touch+
    gibi iced'e taşındı). Slint ve egui kullanılmaz. Dosya pencereleri `rfd`.
 3. **Exe adı `Scan+.exe`** (2026-10-25). Cargo ikilisi `scanplus` (crate adında `+` olamaz);
-   `Derle.bat` onu `target\dist\Scan+\Scan+.exe` olarak kopyalar, kısayollar onu açar.
+   `Derle.bat` onu `portable\Scan+.exe` olarak kopyalar, kısayollar onu açar.
    Pencere başlığı ve ürün adı "Scan+".
 4. **Aşamalı**: her aşama sonunda çalışan program + yerel commit. Uzak depo: `origin` = github.com/elmek6/scan (herkese açık); push yalnızca kullanıcı isteyince.
 5. Bir parça bilinçli olarak sonraya bırakılabilir; bırakılan şey `ASAMALAR.md > Açık kalemler`'e
@@ -95,7 +95,7 @@ Kurallar:
   veri → metot. String yalnızca dış biçimlerde: dosya biçimi etiketleri, WIA GUID'leri, kayıt
   defteri/ayar dosyası adları.
 - Köke yeni dosya koyma (`AGENTS.md`, `ASAMALAR.md`, `Derle.bat`, `Cargo.toml/.lock`,
-  `.gitignore` ve `Derle.bat`'ın ürettiği kısayollar dışında). Geçici dosyalar scratchpad'e.
+  `.gitignore` ve `Derle.bat`'ın ürettiği kısayollar ile `portable/` dışında). Geçici dosyalar scratchpad'e.
 - Belgelerde **bayatlayan sayı yazma**: test sayısını `Derle.bat` söyler; gerekiyorsa tarih ver.
   Biten işin anlatısı `ASAMALAR.md`'de **tek satır**; ayrıntı commit'te.
 - Çok satırlı Python betiğini Bash heredoc'una gömme: scratchpad'e Write ile yaz, çalıştır.
@@ -163,6 +163,7 @@ AGENTS.md             # bu dosya (tek talimat kaynağı); .claude/CLAUDE.md buna
 ASAMALAR.md           # nerede kaldık: aşamalar, süreler, açık kalemler, sapmalar, maliyet
 Derle.bat             # kullanıcının çift tıkladığı tek giriş
 Cargo.toml / .lock    # workspace (resolver 3, edition 2024, paylaşılan lint'ler)
+portable/             # Derle.bat üretir: Scan+.exe + lisanslar, kopyalanınca çalışır (git dışında)
 crates/               # katmanlar yukarıdaki tabloda
 docs/                 # PLAN.md (mimari), avare.md (yabancı agent işleri)
 tools/                # Python ile karşılaştırma betikleri

@@ -21,7 +21,7 @@ if not exist "%USERPROFILE%\.cargo\bin\cargo.exe" (
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 rem Cargo ikilisi scanplus.exe (crate adinda + olamaz); kullanicinin actigi dosya Scan+.exe.
 set "BUILT=%~dp0target\release\scanplus.exe"
-set "DIST=%~dp0target\dist\Scan+"
+set "DIST=%~dp0portable"
 set "EXE=%DIST%\Scan+.exe"
 
 rem Acik Scan+'i duzgunce kapat (kaydedilmemis tarama varsa program sorar), 60 sn bekle.
@@ -87,13 +87,18 @@ if not exist "%BUILT%" (
     goto :dur
 )
 
-rem Dagitim klasoru: target\dist\Scan+ = Scan+.exe + ucuncu taraf lisanslari (tasinabilir, kurulum yok).
-if exist "%DIST%" rmdir /S /Q "%DIST%"
+rem Dagitim klasoru: portable = Scan+.exe + ucuncu taraf lisanslari (tasinabilir, kurulum yok).
+rem Klasor silinmez, yalnizca bu dosyalarin uzerine yazilir.
 mkdir "%DIST%\LICENSES" >nul 2>&1
 copy /Y "%BUILT%" "%EXE%" >nul
+if errorlevel 1 (
+    echo.
+    echo Program klasore kopyalanamadi: "%EXE%"
+    goto :dur
+)
 if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%DIST%\LICENSES\icons-LICENSE.txt" >nul
-powershell -NoProfile -Command "$m = Get-ChildItem -LiteralPath '%DIST%' -Recurse -File | Measure-Object Length -Sum; '{0} dosya, {1:N1} MB' -f $m.Count, ($m.Sum / 1MB)" > "%DIST%\..\boyut.txt"
-set /p BOYUT=<"%DIST%\..\boyut.txt"
+powershell -NoProfile -Command "$m = Get-ChildItem -LiteralPath '%DIST%' -Recurse -File | Measure-Object Length -Sum; '{0} dosya, {1:N1} MB' -f $m.Count, ($m.Sum / 1MB)" > "%~dp0target\boyut.txt"
+set /p BOYUT=<"%~dp0target\boyut.txt"
 echo Dagitim klasoru: %DIST% ^(%BOYUT%^)
 
 rem Masaustu ve kokteki Scan+ kisayolu yeni exe'yi acsin, kokte Derle kisayolu olsun.

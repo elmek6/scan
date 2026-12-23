@@ -1,5 +1,8 @@
 # Rust build output
 /target/
+
+# The ready-to-run folder made by Derle.bat
+/portable/
 # Cargo.lock is committed on purpose: this is an application, versions stay pinned.
 
 # Editor / OS

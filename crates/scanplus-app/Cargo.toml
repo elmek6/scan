@@ -10,7 +10,7 @@ publish.workspace = true
 build = "build.rs"
 
 # Cargo cannot name a binary "Scan+" (a crate name allows no "+"): Derle.bat copies
-# scanplus.exe to target\dist\Scan+\Scan+.exe, the file the person starts.
+# scanplus.exe to portable\Scan+.exe, the file the person starts.
 [[bin]]
 name = "scanplus"
 path = "src/main.rs"
