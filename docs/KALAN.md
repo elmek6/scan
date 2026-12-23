@@ -8,6 +8,25 @@ Her parça bitince `Derle.bat` + yerel commit. Derle.bat sonunda programı açar
 Ağırlıklar kabaca (toplam 100). Biten: 1-6 ve 8; 0. maddenin büyük kısmı (2026-10-27).
 7 de kod olarak bitti; kalan: 0'ın küçük kalemleri, gerçek yazıcıyla basma denemesi.
 
+## Sıradaki yönetici ajan için (2026-12-23)
+
+Dal `iced`: arayüz iced 0.14 üstünde, `Derle.bat` temiz. Kod haritası `AGENTS.md > Katmanlar`.
+
+1. **Kullanıcı onayıyla `iced` dalını `main`'e al** (push yalnızca istenirse).
+2. **Gerçek Canon MF4010 ile bir tarama**: ilerleme, Abort, "⚠ Reset scanner" yeni arayüzde denenmedi.
+   Gerçek tarama görüntüsünün ekran görüntüsü alınmaz; sonucu kullanıcı söyler.
+3. **Gerçek yazıcıya basma** (kullanıcıyla): ilerleme durum çubuğunda, Esc durdurur.
+4. **125 % / 150 % ekran ölçeği**: çizgiler net mi, menüler yerinde mi, pencere sığıyor mu.
+5. Pencerede henüz denenmeyenler: Add Pictures, kapanış sorusu (kaydedilmemiş tarama), pencere
+   yerinin saklanması, açılır listeler, kaydırıcılar, Custom angle kutusu, Settings.
+6. Zoom'lu resimde kaydırma çubuğunu fareyle tutma (`paneview.rs` `scroll_marks` şimdi yalnızca çizer).
+7. ScanIt ile yan yana görsel tur (kullanıcı).
+
+Çalışma biçimi: sayfalar ayrı dosyalarda olduğu için paralel agent'lara bölünür (`sideview`,
+`cardview`, `paneview`, `saveview`, `printview`, `popups`); `window.rs`, `widgets.rs`, `look.rs`,
+`desk.rs`, `events.rs`, `app.rs` yönetici ajanındır. Agent'lara `rm`, `git commit`, `mv` yaptırma:
+bunlar her seferinde kullanıcıya izin sorar; kendi `target` klasörlerini açtırma, silmeleri gerekir.
+
 ## 0. Toplu görsel + işlev testi — büyük kısmı yapıldı (2026-10-27)
 
 Araç: `tools/pencere.ps1` (pencere görüntüsü + tıklama/sürükleme/tekerlek/tuş; koordinat =

@@ -260,9 +260,13 @@ fn preview(window: &MainWindow) -> Element<'_, Message> {
             weak("Units: mm")
         ],
     ];
-    if !window.print_auto_center && !window.preview_items.is_empty() {
-        inside = inside.push(weak("Drag the scan in the preview to place it."));
-    }
+    // its line is always there, so that the window does not change its height
+    let hint = if !window.print_auto_center && !window.preview_items.is_empty() {
+        "Drag the scan in the preview to place it."
+    } else {
+        " "
+    };
+    inside = inside.push(weak(hint));
     group("Preview", inside)
 }
 

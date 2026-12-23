@@ -2,8 +2,8 @@
 
 Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-12-23.
 
-**Sıradaki iş:** `docs/KALAN.md` (0. maddenin kalanları; Print'te gerçek basma denemesi
-kullanıcıda). Pencere testi `tools/pencere.ps1` ile.
+**Sıradaki iş:** `docs/KALAN.md > Sıradaki yönetici ajan için`. Arayüz `iced` dalında iced 0.14'e
+taşındı; `main` hâlâ Slint sürümü. Pencere testi `tools/pencere.ps1`, penceresiz resim `headless.rs`.
 USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 
 ## Aşamalar
@@ -27,6 +27,7 @@ USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 | ✅ | B2+/B3 ipucu balonu, serbest zoom/kaydırma, kutu ok tuşları + karınca + ortada +, dönmüş önizleme, kart sürükleme — pencerede denendi (Add Pictures dpi, B5 dosya listesi denenmedi) | `de4bb2e` |
 | ✅ | B4+ açı menüsünde dönmüş önizleme, cetvel etiketi cetvelin üstünde; ScanIt `adjust`/`print` ayarları devralınıyor; `tools/pencere.ps1` | `f060e93` |
 | ✅ | B6+ Print: elle yüzde, Status/Type satırları, önizlemede sürükleyerek konum, sayfa sayfa basma + Esc ile durdurma (basma denenmedi) | `cb2ff14` |
+| ✅ | C1 arayüz Slint'ten iced 0.14'e taşındı (bütün sayfalar; `--demo` ile pencerede denendi: tarama, kırpma, kart taşıma, cetvel, Straighten, Print önizlemesinde sürükleme, Save sayfası) | `b122b52`..`12d8934` (dal `iced`) | |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 
@@ -45,6 +46,9 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   ile `list_usb --scan --dpi 600`). Çözüm için Canon'un kendi sürücüsünün parametreleri gerekebilir.
   Kopmadan sonra tam toparlama yapılıyor; cihaz sessiz kalırsa durum çubuğunda "⚠ Reset scanner", Refresh de önce toparlıyor (2026-12-13).
 
+- **C1 (iced) kısıtlamaları:** zoom'lu resmin kaydırma çubukları yalnızca gösterge (kaydırma tekerlek,
+  Hold, Ctrl ya da orta tuşla); uzun kart adı iki satıra bölünmez, kesilir; 125 % ekran ölçeği,
+  gerçek Canon taraması ve gerçek basma yeni arayüzle denenmedi.
 - **B2 kısıtlamaları:** 4000 px üstü taramada "Actual Size" doğru boyutta ama büyütülmüş
   küçük kopyayı gösterir (dosya tam). Ctrl basılıyken imleç açık el olmuyor.
 - **B3 kısıtlamaları:** Add Pictures BMP açamaz (`image` crate'inde bmp özelliği kapalı);
@@ -83,3 +87,4 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 |---|---|
 | 2026-10-25 | A0: boş pencere, 12.6 MB. A2/A3/A4(demo) sonrası release 13.1 MB. |
 | 2026-10-26 | B1 sonrası dağıtım klasörü 16.2 MB (ikonlar gömüldü). B7 sonrası 19.9 MB. |
+| 2026-12-23 | iced'e geçiş (C1) sonrası dağıtım klasörü 14.4 MB. |
