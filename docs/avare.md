@@ -1,7 +1,7 @@
 # Avare işler: yabancı (paralel) agent'lara verilen küçük işler
 
 Bu dosya **ana oturumun yolunu kesmeyen** işleri tutar. Her iş tek başına anlaşılır, tek başına
-doğrulanır ve tek bir commit'le kapanır. Arayüz (Slint, `scanplus-app`) buraya girmez.
+doğrulanır ve tek bir commit'le kapanır. Arayüz (`scanplus-app`) buraya girmez.
 Bir iş bitince satırı buradan silinir ve `ASAMALAR.md`'ye ana oturum tek satır yazar.
 
 ## Sana verilen iş

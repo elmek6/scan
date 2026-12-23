@@ -1,10 +1,9 @@
 # Scan+ — durum
 
-Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-10-27.
+Kurallar: `AGENTS.md`. Mimari: `docs/PLAN.md`. Son güncelleme: 2026-12-23.
 
 **Sıradaki iş:** `docs/KALAN.md` (0. maddenin kalanları; Print'te gerçek basma denemesi
-kullanıcıda). Print penceresi PDF Touch+'ta üzerinde çalışılıyor: oradaki yenilikler gelince
-`docs/pdftouch-notlari.md` tablosuyla karşılaştır. Pencere testi `tools/pencere.ps1` ile.
+kullanıcıda). Pencere testi `tools/pencere.ps1` ile.
 USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 
 ## Aşamalar
@@ -69,7 +68,6 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - **Gauss bulanıklaştırma / keskinleştirme / ince döndürme (bicubic) / LANCZOS
   yeniden ölçekleme** gerçek evrişimle yazıldı, Pillow'un kutu-bulanıklaştırma
   yaklaşımıyla bit-bir aynı değil (piksel yakın, bayt farklı).
-- Slint lisansı (GPLv3 / royalty-free) kararı bekliyor.
 - **B7'den kalan:** Python ScanIt ile yan yana görsel karşılaştırma turu yapılmadı (ScanIt'i
   çalıştırmak onun kayıt defteri ayarlarına yazar; tur kullanıcıya kaldı).
 - ScanIt'in kayıt defteri ayarları ilk açılışta `reg query /s` ile devralınıyor (ana, `adjust\`,

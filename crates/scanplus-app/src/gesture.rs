@@ -1,4 +1,4 @@
-//! What the mouse does on a shown scan, without Slint (ScanIt's own `scan_pane.ScanPane`): in
+//! What the mouse does on a shown scan, without iced (ScanIt's own `scan_pane.ScanPane`): in
 //! Measure mode a drag lays a new ruler (Shift keeps it level or upright); otherwise a click
 //! on a ruler chooses it, its end points can then be dragged, dragging the ruler itself moves
 //! it, Delete removes it. In line mode (Straighten, Resize Picture to Ruler) a drag draws a

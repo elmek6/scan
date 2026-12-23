@@ -1,4 +1,4 @@
-//! The scans of this session and their groups, without Slint: ScanIt's `MainWindow.scans`,
+//! The scans of this session and their groups, without iced: ScanIt's `MainWindow.scans`,
 //! `batches`, its undo/redo snapshots and the `SessionPanel`'s list (which group is listed,
 //! which cards are ticked, which one is shown, the order the cards were dragged into). The
 //! window only draws [`Session::rows`] and calls the methods here, so all of it is tested

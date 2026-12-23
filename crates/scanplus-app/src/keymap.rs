@@ -1,5 +1,5 @@
 //! The keyboard shortcuts, as data (ScanIt's own `_build_menus` and toolbar `setShortcut`s):
-//! which key with which modifiers carries out which [`Action`]. No Slint here: the window hands
+//! which key with which modifiers carries out which [`Action`]. No iced here: the window hands
 //! over the key's text and the modifiers, so the table is tested without a window.
 
 use crate::action::Action;

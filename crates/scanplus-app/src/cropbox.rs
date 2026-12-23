@@ -1,4 +1,4 @@
-//! What the mouse does to the crop box on the preview, without Slint (ScanIt's own
+//! What the mouse does to the crop box on the preview, without iced (ScanIt's own
 //! `preview.Grip` and `PreviewPane._dragged`): its edges and corners resize it, its inside moves
 //! it, a drag anywhere else draws a new one. All in bed mm; how near counts as "on an edge" is
 //! given in mm too, since the view's scale is known only to the window.

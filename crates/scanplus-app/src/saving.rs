@@ -1,4 +1,4 @@
-//! Writing the scans and whole beds of the session to files, without Slint (ScanIt's own
+//! Writing the scans and whole beds of the session to files, without iced (ScanIt's own
 //! `MainWindow.outputs` / `save` and `session_panel.SaveChoice`): which pictures go out, finished
 //! with their own corrections, under which names, in one file or one each.
 

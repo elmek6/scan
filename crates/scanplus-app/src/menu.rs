@@ -1,6 +1,6 @@
 //! Which [`Action`]s sit in each menu, and in which group (a separator falls between groups a
 //! and b). The grouping follows ScanIt's own `main_window.py::_build_menus`; two adjacent
-//! Python groups are merged into one Rust group here and there to keep the Slint side to two
+//! Python groups are merged into one Rust group here and there to keep the menus to two
 //! groups per menu, which loses a cosmetic separator but no command.
 
 use crate::action::{Action, Availability};

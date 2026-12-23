@@ -1,8 +1,7 @@
-//! Pure scanning-session logic kept free of Slint, so it is tested without a window: which
+//! Pure scanning-session logic kept free of iced, so it is tested without a window: which
 //! resolution the Prescan bar scans at (ScanIt's own `show_resolutions`/`fill_prescan_menu`),
-//! and the mm crop box. The box's geometry *on screen* (the fit scale, mm-to-pixel mapping)
-//! lives in `ui/main.slint` instead, as plain reactive expressions: it must follow the window
-//! as it is resized, which only Slint's own layout knows about from one moment to the next.
+//! and the mm crop box. The box's geometry
+//! *on screen* (the fit scale, mm-to-pixel mapping) is in `pane`.
 
 use scanplus_core::model::Rect;
 

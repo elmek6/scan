@@ -1,4 +1,4 @@
-//! The Save page and the Settings window as data, without Slint (ScanIt's own `save_pane.py`
+//! The Save page and the Settings window as data, without iced (ScanIt's own `save_pane.py`
 //! and `settings_dialog.py`): what their boxes hold, which [`SaveChoice`] that makes, and the
 //! file names a save will write. The window only shows a [`SaveForm`] / [`SettingsForm`] and
 //! reads it back.

@@ -43,14 +43,18 @@ kullanıcı kararıdır; ekleyen kişi test dosyasındaki tabloyu ve bu tabloyu 
 | L1 | `scanplus-raster` | resim tipi + Pillow algoritmaları (`process.apply`, `angled`, `auto_crop`, LANCZOS, demo sayfası) | **yok** (yalnızca `scanplus-core`) |
 | L2 | `scanplus-io` | JPEG/PNG/TIFF/PDF yazma, resim okuma (`output.py`) | `image`, `png`, `tiff`, `fax`, `pdf-writer`, `miniz_oxide` |
 | L2 | `scanplus-device` | `Scanner`/`Backend`, Demo, USB portu, WIA (`scanner.py`, `fake.py`, `usbscan.py`, `wia.py`) | `windows-sys`, `windows` |
-| L4 | `scanplus-app` | arayüz: yalnızca burası Slint bilir (`ui/`) | `slint`, `slint-build`, `rfd`, `clipboard-win`, `windows-sys`, `winresource` |
+| L4 | `scanplus-app` | arayüz: yalnızca burası iced bilir | `iced`, `png` (ikonlar), `rfd`, `clipboard-win`, `windows-sys`, `winresource` |
 
 Kurallar:
 - **L0 hiçbir crate'e bağlanmaz; `scanplus-raster` yalnızca `scanplus-core`'a** (test zorlar).
   Pillow'un algoritmaları elle yazılır; Python ile aynı pikseli vermenin tek yolu budur.
-- **Arayüz kütüphanesi (`slint`, `rfd`, `winit`) yalnızca L4'te.** Aşağıda hiçbir şey çizim bilmez.
-- L4'ün içinde de aynı ayrım: `action`, `controller`, `gesture` gibi modüller Slint bilmez ve
-  pencere açmadan test edilir; Slint'i yalnızca `slintapp.rs` ve `ui/*.slint` bilir.
+- **Arayüz kütüphanesi (`iced`, `rfd`) yalnızca L4'te.** Aşağıda hiçbir şey çizim bilmez.
+- L4'ün içinde de aynı ayrım: `action`, `pane`, `gesture`, `session` gibi modüller çizim bilmez.
+  `window.rs` pencerenin düz verisi (`MainWindow`) ve mesajları (`Message`); `desk.rs` + `events.rs`
+  mantık; `*view.rs` ve `popups.rs` yalnızca çizer; `app.rs` programı çalıştırır. Ortak kontroller
+  `widgets.rs`, renk ve biçim `look.rs`: sayfalar kendi kontrolünü yazmaz.
+- **Görünüm penceresiz denenir:** testler `headless.rs` ile sayfaları PNG'ye çizer
+  (`%TEMP%\scanplus-pictures`, `SCANPLUS_PICTURES` ile başka klasör); değişen sayfanın resmine bak.
 - **Her şey bir komut:** kullanıcıya görünen her davranış `Action` verisidir (etiket, ipucu,
   tuşlar, ikon, `Availability`). Menü, araç çubuğu ve kısayol aynı listeden okunur.
   Programatik çağrı hiçbir zaman diyalog açmaz.
@@ -58,8 +62,8 @@ Kurallar:
 ## Kullanıcı kararları (tartışmaya kapalı; yalnızca kullanıcı değiştirir)
 
 1. **Python projesi olduğu gibi kalır**: çalışan yedek, yalnızca **okunur**. PyO3 köprüsü yok.
-2. **Arayüz: saf Rust, Slint** (2026-10-25). egui kullanılmaz (PDF Touch+ dersi: egui'den
-   Slint'e ikinci kez taşımak gerekti). Dosya pencereleri `rfd`.
+2. **Arayüz: saf Rust, iced 0.14** (2026-12-23; önceki karar Slint'ti, kardeş proje PDF Touch+
+   gibi iced'e taşındı). Slint ve egui kullanılmaz. Dosya pencereleri `rfd`.
 3. **Exe adı `Scan+.exe`** (2026-10-25). Cargo ikilisi `scanplus` (crate adında `+` olamaz);
    `Derle.bat` onu `target\dist\Scan+\Scan+.exe` olarak kopyalar, kısayollar onu açar.
    Pencere başlığı ve ürün adı "Scan+".

@@ -1,5 +1,5 @@
 //! Runs a [`Scanner::scan`] off the UI thread (`AGENTS.md`: the scan thread is `std::thread` +
-//! `AtomicBool`), so a slow or stuck device never freezes the window. Plain Rust, no Slint, so
+//! `AtomicBool`), so a slow or stuck device never freezes the window. Plain Rust, no iced, so
 //! it is tested without a window.
 
 use std::sync::Arc;
@@ -19,7 +19,7 @@ pub struct ScanJob {
 impl ScanJob {
     /// Starts `scanner.scan(request, ..)` on a new thread; `on_progress` is called as lines
     /// come in and `on_done` once with the result, both from that thread (the caller marshals
-    /// them back to its own thread, e.g. with `slint::invoke_from_event_loop`).
+    /// them back to its own thread, e.g. with `later::post`).
     pub fn start<P, D>(
         scanner: Box<dyn Scanner>,
         request: ScanRequest,

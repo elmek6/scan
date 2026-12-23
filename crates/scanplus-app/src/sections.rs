@@ -1,6 +1,6 @@
 //! Interface-only enums that have no Python `core` counterpart: the collapsible settings
 //! sections and the crop-size choices (`main_window.py`'s `Part` and `CropSize`). Plain Rust,
-//! no Slint, so it is tested without a window.
+//! no iced, so it is tested without a window.
 
 /// The collapsible parts of the settings column; the opened ones are remembered by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

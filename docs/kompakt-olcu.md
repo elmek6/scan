@@ -1,10 +1,10 @@
 # Sıkı (Qt ölçülü) diyalog biçimi — Scan+
 
 PDF Touch+'ta uygulanan düzenin (`PDF Touch+/docs/kompakt-olcu.md`) Scan+'a uyarlaması
-(2026-11-17). Amaç: Slint Fluent stilinin uzun, bol boşluklu kontrolleri yerine ScanIt'in
-(Qt/Fusion) sıkı diyalog görünümü. Kod: `crates/scanplus-app/ui/main.slint`.
+(2026-11-17). Amaç: arayüz kütüphanesinin uzun, bol boşluklu kontrolleri yerine ScanIt'in
+(Qt/Fusion) sıkı diyalog görünümü. Kod: `crates/scanplus-app/src/widgets.rs` ve `look.rs`.
 
-## Ölçüler (tek yerde: `global Compact`)
+## Ölçüler (tek yerde: `widgets.rs` sabitleri)
 
 | Öğe | Değer |
 |---|---|
@@ -20,21 +20,10 @@ PDF Touch+'ta uygulanan düzenin (`PDF Touch+/docs/kompakt-olcu.md`) Scan+'a uya
 
 ## Bileşenler
 
-Fluent'in `LineEdit`, `ComboBox`, `CheckBox`, `SpinBox`, `Button`'u kendi yazı boyutunu ve
-yüksekliğini dayatır; dışarıdan küçültülemez. Bu yüzden beş küçük bileşen: `CompactEdit`,
-`CompactSpin` (iki küçük ok), `CompactCombo`, `CompactCheck`, `CompactButton` (isteğe bağlı
-`icon`). Renkler `Colors` globalinden (`input`, `menu`, `button-edge`, `hover-edge`...).
-
-## Nerede kullanılır
-
-Sayı sorusu, File > Settings, File > Print, Save sayfası (içindeki sekme çubuğu hariç).
-Ana pencerenin sol ayar sütunu ve kart düğmeleri ScanIt'in kendi ölçüsünde bilinçli
-tasarım olarak olduğu gibi kaldı (hâlâ Fluent kontrolleri).
+`widgets.rs`: `edit`, `spin` (iki küçük ok), `combo`, `check`, `choice` (radyo), `push` (düğme,
+isteğe bağlı ikon), `slide`, `group`, `modal`. Bütün sayfalar bunları kullanır (2026-12-23'ten beri
+sol ayar sütunu da).
 
 ## Dikkat
 
-- Diyalog yüksekliği `box.preferred-height` olmalı; fazladan boşluk bölümlere dağılır.
-- Sonucu ölçerek doğrula: başsız çizimle (MinimalSoftwareWindow + `draw_if_needed`) PNG al,
-  diyalog renginin (#f0f0f0) sınır kutusunu say; "gözle" yetmez.
-- Ölçü (2026-11-17, 1280x860 pencere, kenarlıksız iç kutu): sayı 358x142 -> 358x126,
-  Settings 468x400 -> 468x366, Print 798x644 -> 798x632, Save paneli 354 -> 345 px yüksek.
+- Sonucu ölçerek doğrula: `headless.rs` ile PNG al ve bak; "gözle tahmin" yetmez.

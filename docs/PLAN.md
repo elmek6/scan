@@ -7,6 +7,9 @@ Kaynak: `C:\DEPO-1\FIXED\pl\Phyton\ScanIt` (Python 3.14 + PySide6 + Pillow + num
 ~4.900 satır program, ~1.800 satır test). Kardeş Rust projesi: `..\PDF Touch+` (aynı usul).
 Hedef: **aynı özellikler, aynı görünüm**, tek exe, Python'suz, Qt'siz.
 
+> **2026-12-23:** arayüz Slint'ten **iced 0.14**'e taşındı (kullanıcı kararı). Aşağıda Slint geçen
+> yerler ilk plandır; geçerli olan `AGENTS.md`'dir.
+
 ## 1. PDF Touch+'tan çıkan dersler
 
 1. **Arayüz için doğrudan Slint.** PDF Touch+ önce egui ile bitti, sonra "yerel hissettirmiyor"
@@ -37,7 +40,7 @@ Hedef: **aynı özellikler, aynı görünüm**, tek exe, Python'suz, Qt'siz.
 | L1 | `scanplus-raster` | Gri/RGB/1-bit resim tipi ve Pillow algoritmalarının birebir kopyası: convert, invert, LUT, GaussianBlur, UnsharpMask, eşik, transpose, BICUBIC affine (`angled`), LANCZOS resize, `to_height`, `auto_crop`, demo sayfası (`fake.render_sheet`) | **yok** (yalnızca `scanplus-core`: `Adjustments`, `ColorMode`) |
 | L2 | `scanplus-io` | JPEG/PNG/TIFF/PDF yazma (dpi bilgisiyle, çok sayfalı), Open... için resim okuma | `image`, `png`, `tiff`, `fax`, `pdf-writer`, `miniz_oxide` |
 | L2 | `scanplus-device` | `Scanner`/`Backend` trait'leri, Demo arka ucu, USB portu (SetupAPI + CreateFile + overlapped I/O), WIA 2.0 (COM) | `windows-sys`, `windows` |
-| L4 | `scanplus-app` | arayüz: yalnızca burası Slint bilir | `slint`, `slint-build`, `rfd`, `clipboard-win`, `windows-sys`, `winresource` |
+| L4 | `scanplus-app` | arayüz: yalnızca burası iced bilir | `iced`, `png`, `rfd`, `clipboard-win`, `windows-sys`, `winresource` |
 
 Notlar:
 - Görüntü işleme **elle** yazılır (`imageproc` vb. yok): Python ile aynı sonucu vermenin tek
@@ -45,7 +48,7 @@ Notlar:
   ±1 (yuvarlama), sapma `DURUM.md > Bilinen sapmalar`'a yazılır.
 - JPEG baytları Pillow'unkiyle aynı olamaz (farklı kodlayıcı): JPEG çözülüp piksel farkı ölçülür.
 - Tarama iş parçacığı: `std::thread` + `mpsc` + `AtomicBool` (iptal); arayüze
-  `slint::invoke_from_event_loop` ile döner. Resimler `Arc` içinde, yerinde değiştirilmez
+  `later::post` ile döner. Resimler `Arc` içinde, yerinde değiştirilmez
   (Python'daki "yenisi atanır" kuralı) → Undo/Redo anlık görüntüsü ucuz.
 - Exe adı `Scan+.exe` (kullanıcı kararı). Cargo ikilisi `scanplus` (crate adında `+` olamaz),
   `Derle.bat` onu `target\dist\Scan+\Scan+.exe` olarak kopyalar. Python'un `ScanIt.exe`'siyle
@@ -55,7 +58,7 @@ Notlar:
 
 | Ne için | Crate | Not |
 |---|---|---|
-| Arayüz | `slint` 1.18 (+ `slint-build`) | PDF Touch+ ile aynı özellikler: `backend-winit`, `renderer-software`, `accessibility` |
+| Arayüz | `iced` 0.14 | `wgpu` + yedek olarak yazılım çizici (`tiny-skia`), `canvas`, `advanced` |
 | Dosya pencereleri | `rfd` 0.16 | Windows'un kendi Open/Save penceresi |
 | Pano | `clipboard-win` 5 | Copy: resim DIB olarak |
 | Windows API | `windows-sys` 0.61 | SetupAPI, CreateFile/DeviceIoControl/ReadFile/WriteFile (overlapped), GDI yazdırma, GetLocalTime |
