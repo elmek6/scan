@@ -538,7 +538,13 @@ fn pane(window: &mut MainWindow, state: &SharedState, event: PaneEvent) {
         PaneEvent::Wheel(notches, x, y) if window.has_image => window.pane.wheel(notches, x, y),
         PaneEvent::Double if window.has_image => window.pane.fit(),
         PaneEvent::Press(button, x, y) if window.has_image => {
-            if button == MouseButton::Middle || window.view_hold || window.modifiers.control() {
+            let bar = window.pane.bar_at(x, y);
+            if let (MouseButton::Left, Some(axis)) = (button, bar) {
+                window.pane.bar_press(axis, x, y);
+            } else if button == MouseButton::Middle
+                || window.view_hold
+                || window.modifiers.control()
+            {
                 window.pane.pan_start(x, y);
             } else if !window.pane.on_picture(x, y) {
             } else if window.crop_draggable {
@@ -569,8 +575,8 @@ fn near(window: &MainWindow) -> (f64, f64) {
 }
 
 fn pane_moved(window: &mut MainWindow, state: &SharedState, x: f32, y: f32) {
-    if window.pane.panning() {
-        window.pane.pan_to(x, y);
+    if window.pane.dragging() {
+        window.pane.drag_to(x, y);
         return;
     }
     let (shown, crop, drag) = {
@@ -593,8 +599,8 @@ fn pane_moved(window: &mut MainWindow, state: &SharedState, x: f32, y: f32) {
 }
 
 fn pane_released(window: &mut MainWindow, state: &SharedState, x: f32, y: f32) {
-    if window.pane.panning() {
-        window.pane.pan_end();
+    if window.pane.dragging() {
+        window.pane.drag_end();
         return;
     }
     let drag = lock(state).crop_drag.take();

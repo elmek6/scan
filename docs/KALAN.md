@@ -10,17 +10,18 @@ Ağırlıklar kabaca (toplam 100). Biten: 1-6 ve 8; 0. maddenin büyük kısmı 
 
 ## Sıradaki yönetici ajan için (2026-12-23)
 
-Dal `iced`: arayüz iced 0.14 üstünde, `Derle.bat` temiz. Kod haritası `AGENTS.md > Katmanlar`.
+Dal `main` (`iced` birleştirildi): arayüz iced 0.14 üstünde, `Derle.bat` temiz. Kod haritası `AGENTS.md > Katmanlar`.
 
-1. **Kullanıcı onayıyla `iced` dalını `main`'e al** (push yalnızca istenirse).
-2. **Gerçek Canon MF4010 ile bir tarama**: ilerleme, Abort, "⚠ Reset scanner" yeni arayüzde denenmedi.
-   Gerçek tarama görüntüsünün ekran görüntüsü alınmaz; sonucu kullanıcı söyler.
-3. **Gerçek yazıcıya basma** (kullanıcıyla): ilerleme durum çubuğunda, Esc durdurur.
-4. **125 % / 150 % ekran ölçeği**: çizgiler net mi, menüler yerinde mi, pencere sığıyor mu.
-5. Pencerede henüz denenmeyenler: Add Pictures, kapanış sorusu (kaydedilmemiş tarama), pencere
-   yerinin saklanması, açılır listeler, kaydırıcılar, Custom angle kutusu, Settings.
-6. Zoom'lu resimde kaydırma çubuğunu fareyle tutma (`paneview.rs` `scroll_marks` şimdi yalnızca çizer).
-7. ScanIt ile yan yana görsel tur (kullanıcı).
+1. **Gerçek Canon MF4010 ile bir tarama**: ilerleme, Abort, "⚠ Reset scanner" yeni arayüzde denenmedi.
+   Gerçek tarama görüntüsünün ekran görüntüsü alınmaz; sonucu kullanıcı söyler. (2026-12-23: kullanıcı
+   "sonra" dedi.)
+2. **Gerçek yazıcıya basma** (kullanıcıyla): ilerleme durum çubuğunda, Esc durdurur. (2026-12-23: "sonra".)
+3. **125 % / 150 % ekran ölçeği gerçek ekranda**: penceresiz çizimde menüler yerinde, pencereler
+   sığıyor (`headless.rs`, `scaled_*.png`); Windows'un ölçeği değiştirilerek denenmedi.
+4. ScanIt ile yan yana görsel tur (kullanıcı).
+
+Pencere denemesi kuralı: aynı anda **tek** Scan+ açık olur (yenisinden önce eskisi kapanır).
+Kullanıcının ayarlarına dokunmamak için program `LOCALAPPDATA` geçici bir klasöre çevrilerek açılır.
 
 Çalışma biçimi: sayfalar ayrı dosyalarda olduğu için paralel agent'lara bölünür (`sideview`,
 `cardview`, `paneview`, `saveview`, `printview`, `popups`); `window.rs`, `widgets.rs`, `look.rs`,
@@ -43,14 +44,9 @@ Not: Python'un demo sayfası ham hâliyle "yüzü ters" (fotoğraf üstte, metin
 önizlemenin baş aşağı görünmesi doğru. Görünüm Python gibi 1600 px'lik küçük kopyayı gösterir
 (%100'de basamaklı kenar Python'da da var).
 
-Kalan (denenmedi):
-- [ ] Save sayfasında 6'dan çok dosyalı liste: klasör kullanıcının gerçek resim klasörü
-      (dosya adları kişisel) — denemek için Settings'te klasörü scratchpad'e çevir.
-- [ ] Add Pictures dpi (Pillow ile üretilen 150 png / 600 jpg / 600 tif: Python 150, 600, 600 okur).
-      `pencere.ps1` menüyü ve dosya penceresini süremiyor (menü ayrı yerel pencere; tıklama ana
-      pencereye gidiyor): elle ya da kullanıcıyla denenmeli.
-- [ ] Kart sürüklemede listenin kenarında kayma (liste kısa kaldı).
-- [ ] Orta tuş / Ctrl+sol ile kaydırma, Hold aracı.
+Kalanlar 2026-12-23'te iced arayüzünde pencerede denendi, doğru: 8 dosyalı Save listesi, Add
+Pictures dpi (150/600/600), kart sürüklerken listenin kayması, orta tuş / Ctrl / Hold ile kaydırma,
+kapanış sorusu, pencere yerinin saklanması, açılır listeler, kaydırıcı, Custom angle, Settings.
 
 Bulgular (küçük, düzeltilmedi):
 - Straighten çizgisi resmin dışına taşarsa taşan kısmı görünmüyor (çizgi resme yakılıyor;

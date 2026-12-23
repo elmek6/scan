@@ -65,6 +65,31 @@ pub fn work_area() -> Option<Place> {
     place_of(r).filter(|_| ok != 0)
 }
 
+/// The work area of the screen `place` is on (the nearest one when its screen is gone).
+#[must_use]
+pub fn work_area_at(place: Place) -> Option<Place> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+    };
+    let at = windows_sys::Win32::Foundation::RECT {
+        left: place.x,
+        top: place.y,
+        right: place.x.checked_add(place.w)?,
+        bottom: place.y.checked_add(place.h)?,
+    };
+    let mut info = MONITORINFO {
+        cbSize: u32::try_from(size_of::<MONITORINFO>()).ok()?,
+        rcMonitor: empty_rect(),
+        rcWork: empty_rect(),
+        dwFlags: 0,
+    };
+    // SAFETY: `at` is only read during the call.
+    let monitor = unsafe { MonitorFromRect(&raw const at, MONITOR_DEFAULTTONEAREST) };
+    // SAFETY: `info` lives past the call and its size is set, as Windows asks.
+    let ok = unsafe { GetMonitorInfoW(monitor, &raw mut info) };
+    place_of(info.rcWork).filter(|_| ok != 0)
+}
+
 fn empty_rect() -> windows_sys::Win32::Foundation::RECT {
     windows_sys::Win32::Foundation::RECT {
         left: 0,
@@ -221,6 +246,25 @@ mod tests {
         };
         assert_eq!(Place::parse(&saved.stored()), Some(saved));
         assert_eq!(fit(Some(saved), (1300, 820), WORK), saved);
+    }
+
+    #[test]
+    fn a_place_belongs_to_the_screen_it_is_on() {
+        let main = work_area().unwrap();
+        let inside = Place {
+            x: main.x + 10,
+            y: main.y + 10,
+            w: 100,
+            h: 100,
+        };
+        assert_eq!(work_area_at(inside), Some(main));
+        // far from every screen: the nearest one's
+        let far = Place {
+            x: 900_000,
+            ..inside
+        };
+        assert!(work_area_at(far).is_some());
+        assert_eq!(work_area_at(Place { x: i32::MAX, ..far }), None);
     }
 
     #[test]

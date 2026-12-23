@@ -12,7 +12,7 @@ use iced::advanced::{Layout, Renderer as _, layout, renderer};
 use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
-use iced::widget::{Space, button, column, container, pin, row, sensor, stack, text};
+use iced::widget::{Space, button, column, container, mouse_area, pin, row, sensor, stack, text};
 use iced::{
     Color, Element, Length, Padding, Point, Rectangle, Renderer, Size, Theme, Vector, mouse,
 };
@@ -21,7 +21,7 @@ use crate::app::pane_size;
 use crate::cropbox::Pointer;
 use crate::events::PANE_MARGIN;
 use crate::look::{self, TEXT};
-use crate::pane::{BAND, tick_length};
+use crate::pane::{Axis, BAND, BAR, tick_length};
 use crate::widgets;
 use crate::window::{Area, MainWindow, Message, MouseButton, PaneEvent, RulerTag};
 
@@ -31,8 +31,6 @@ const PLACEHOLDER: &str = "Press Prescan to scan the whole bed, then draw the cr
 const DOUBLE_MS: u128 = 400;
 /// How far apart the two presses of a double click may be.
 const DOUBLE_PX: f32 = 4.0;
-/// The thickness of the marks that show which part of a big picture is seen.
-const MARK: f32 = 8.0;
 
 /// Draws it.
 pub fn view(window: &MainWindow) -> Element<'_, Message> {
@@ -178,6 +176,10 @@ fn plus_button(window: &MainWindow) -> Option<Element<'_, Message>> {
     } else {
         "Scan the crop box again and add it to this group: choose the resolution"
     };
+    // the button lies over the view: it hands the wheel on
+    let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+    let face = mouse_area(face)
+        .on_scroll(move |delta| Message::Pane(PaneEvent::Wheel(notches(delta), x, y)));
     Some(pin(widgets::with_tip(face, tip)).x(area.x).y(area.y).into())
 }
 
@@ -458,6 +460,13 @@ fn button_of(button: mouse::Button) -> Option<MouseButton> {
     }
 }
 
+fn notches(delta: mouse::ScrollDelta) -> f32 {
+    match delta {
+        mouse::ScrollDelta::Lines { y, .. } => y,
+        mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
+    }
+}
+
 fn publish(event: PaneEvent) -> canvas::Action<Message> {
     canvas::Action::publish(Message::Pane(event))
 }
@@ -482,6 +491,11 @@ impl canvas::Program<Message> for TopLayer<'_> {
                 let (pressed, at) = (button_of(pressed)?, local(over?));
                 *held.of(pressed) = true;
                 let told = match pressed {
+                    // two quick presses on a scroll bar are no double click
+                    MouseButton::Left if self.0.pane.bar_at(at.x, at.y).is_some() => {
+                        held.last = None;
+                        PaneEvent::Press(pressed, at.x, at.y)
+                    }
                     MouseButton::Left => held.press_left(Instant::now(), at.x, at.y),
                     MouseButton::Middle => PaneEvent::Press(pressed, at.x, at.y),
                 };
@@ -501,11 +515,7 @@ impl canvas::Program<Message> for TopLayer<'_> {
             }
             mouse::Event::WheelScrolled { delta } => {
                 let at = local(over?);
-                let notches = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y,
-                    mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
-                };
-                Some(publish(PaneEvent::Wheel(notches, at.x, at.y)).and_capture())
+                Some(publish(PaneEvent::Wheel(notches(delta), at.x, at.y)).and_capture())
             }
             _ => None,
         }
@@ -523,7 +533,7 @@ impl canvas::Program<Message> for TopLayer<'_> {
         let size = bounds.size();
         let mut frame = Frame::new(renderer, size);
         if window.has_image {
-            scroll_marks(&mut frame, window, size);
+            scroll_bars(&mut frame, window, size);
             if window.pane.show_rulers {
                 rulers(&mut frame, window, size);
             }
@@ -558,6 +568,9 @@ fn interaction(window: &MainWindow, x: f32, y: f32) -> mouse::Interaction {
     if window.pane.panning() {
         return I::Grabbing;
     }
+    if window.has_image && (window.pane.dragging() || window.pane.bar_at(x, y).is_some()) {
+        return I::Idle;
+    }
     let band = window.pane.band();
     if window.view_hold && window.has_image && x >= band && y >= band {
         return I::Grab;
@@ -576,45 +589,22 @@ fn interaction(window: &MainWindow, x: f32, y: f32) -> mouse::Interaction {
     }
 }
 
-/// Which part of a picture bigger than the room is seen (only shown, not dragged).
-fn scroll_marks(frame: &mut Frame, window: &MainWindow, size: Size) {
+/// The scroll bars of a picture bigger than the room.
+fn scroll_bars(frame: &mut Frame, window: &MainWindow, size: Size) {
     let band = window.pane.band();
-    let ((rw, rh), (w, h), (ox, oy)) = (
-        window.pane.room(),
-        window.pane.drawn(),
-        window.pane.origin(),
-    );
     let track = Color::from_rgba8(0xf0, 0xf0, 0xf0, 0.85);
-    let thumb = Color::from_rgb8(0x8a, 0x8a, 0x8a);
-    let (wide, tall) = (w > rw + 0.5, h > rh + 0.5);
-    // the two meet in the corner: each leaves it free
-    if tall {
-        let long = rh - if wide { MARK } else { 0.0 };
-        let x = size.width - MARK;
-        fill(frame, x, band, MARK, long, track);
-        let from = (band - oy) / h * long;
-        fill(
-            frame,
-            x + 1.0,
-            band + from,
-            MARK - 2.0,
-            rh / h * long,
-            thumb,
-        );
+    let handle = Color::from_rgb8(0x8a, 0x8a, 0x8a);
+    if let Some(bar) = window.pane.bar(Axis::Down) {
+        let x = size.width - BAR;
+        fill(frame, x, band, BAR, bar.track, track);
+        let from = band + bar.from;
+        fill(frame, x + 1.0, from, BAR - 2.0, bar.handle, handle);
     }
-    if wide {
-        let long = rw - if tall { MARK } else { 0.0 };
-        let y = size.height - MARK;
-        fill(frame, band, y, long, MARK, track);
-        let from = (band - ox) / w * long;
-        fill(
-            frame,
-            band + from,
-            y + 1.0,
-            rw / w * long,
-            MARK - 2.0,
-            thumb,
-        );
+    if let Some(bar) = window.pane.bar(Axis::Across) {
+        let y = size.height - BAR;
+        fill(frame, band, y, bar.track, BAR, track);
+        let from = band + bar.from;
+        fill(frame, from, y + 1.0, bar.handle, BAR - 2.0, handle);
     }
 }
 

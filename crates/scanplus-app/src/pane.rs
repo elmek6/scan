@@ -6,6 +6,47 @@
 pub const BAND: f32 = 18.0;
 /// The most the picture is enlarged over "fit to the view".
 const MOST: f32 = 64.0;
+/// The thickness of the scroll bars of a picture bigger than the room.
+pub const BAR: f32 = 10.0;
+/// The shortest handle of a scroll bar: it can still be caught at the biggest zoom.
+const LEAST_HANDLE: f32 = 24.0;
+
+/// Which way a scroll bar moves the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// The bar at the bottom.
+    Across,
+    /// The bar at the right.
+    Down,
+}
+
+impl Axis {
+    /// The part of `(across, down)` this axis is about.
+    fn of(self, pair: (f32, f32)) -> f32 {
+        match self {
+            Self::Across => pair.0,
+            Self::Down => pair.1,
+        }
+    }
+}
+
+/// A scroll bar, measured along itself from the start of the room.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bar {
+    /// How long the whole bar is.
+    pub track: f32,
+    /// Where its handle begins.
+    pub from: f32,
+    /// How long the handle is.
+    pub handle: f32,
+}
+
+/// What the held mouse moves: where the mouse and the picture were when it began.
+#[derive(Debug, Clone, Copy)]
+enum Drag {
+    Picture((f32, f32), (f32, f32)),
+    Bar(Axis, f32, f32),
+}
 
 /// The middle view: the room it has, the picture in it, and how it is zoomed and moved.
 #[derive(Debug, Clone, Default)]
@@ -30,8 +71,8 @@ pub struct Pane {
     zoom_before: f32,
     /// How far the picture is moved (0 or less).
     view: (f32, f32),
-    /// A drag of the picture: where the mouse and the picture were.
-    pan: Option<((f32, f32), (f32, f32))>,
+    /// The picture or a scroll bar is being dragged.
+    drag: Option<Drag>,
 }
 
 impl Pane {
@@ -208,28 +249,110 @@ impl Pane {
         self.zoom_before = 0.0;
     }
 
-    /// A drag of the picture begins with the mouse here.
-    pub fn pan_start(&mut self, x: f32, y: f32) {
-        self.pan = Some(((x, y), self.view));
-    }
-
-    /// Whether the picture is being dragged.
+    /// The scroll bar of this axis; `None` while the picture fits.
     #[must_use]
-    pub fn panning(&self) -> bool {
-        self.pan.is_some()
+    pub fn bar(&self, axis: Axis) -> Option<Bar> {
+        let (room, drawn) = (self.room(), self.drawn());
+        let big = |axis: Axis| axis.of(drawn) > axis.of(room) + 0.5;
+        if !big(axis) {
+            return None;
+        }
+        // the two meet in the corner: each leaves it free
+        let other = match axis {
+            Axis::Across => Axis::Down,
+            Axis::Down => Axis::Across,
+        };
+        let (seen, whole) = (axis.of(room), axis.of(drawn));
+        let track = (seen - if big(other) { BAR } else { 0.0 }).max(1.0);
+        let handle = (seen / whole * track).max(LEAST_HANDLE).min(track);
+        let gone = (-axis.of(self.view) / (whole - seen)).clamp(0.0, 1.0);
+        Some(Bar {
+            track,
+            from: gone * (track - handle),
+            handle,
+        })
     }
 
-    /// The mouse went here while the picture is dragged.
-    pub fn pan_to(&mut self, x: f32, y: f32) {
-        if let Some(((mx, my), (vx, vy))) = self.pan {
-            self.view = (vx + x - mx, vy + y - my);
-            self.settle();
+    /// The scroll bar at this place of the view.
+    #[must_use]
+    pub fn bar_at(&self, x: f32, y: f32) -> Option<Axis> {
+        let along = |axis: Axis| {
+            let at = axis.of((x, y)) - self.band();
+            self.bar(axis).is_some_and(|b| (0.0..b.track).contains(&at))
+        };
+        if (self.size.0 - BAR..self.size.0).contains(&x) && along(Axis::Down) {
+            Some(Axis::Down)
+        } else if (self.size.1 - BAR..self.size.1).contains(&y) && along(Axis::Across) {
+            Some(Axis::Across)
+        } else {
+            None
         }
     }
 
-    /// The drag of the picture is over.
-    pub fn pan_end(&mut self) {
-        self.pan = None;
+    /// The mouse went down on a scroll bar: its handle is held; beside the handle the picture
+    /// first moves on by one room.
+    pub fn bar_press(&mut self, axis: Axis, x: f32, y: f32) {
+        let Some(bar) = self.bar(axis) else {
+            return;
+        };
+        let mouse = axis.of((x, y));
+        let at = mouse - self.band();
+        let page = axis.of(self.room());
+        if at < bar.from {
+            self.scroll(axis, axis.of(self.view) + page);
+        } else if at >= bar.from + bar.handle {
+            self.scroll(axis, axis.of(self.view) - page);
+        }
+        self.drag = Some(Drag::Bar(axis, mouse, axis.of(self.view)));
+    }
+
+    fn scroll(&mut self, axis: Axis, view: f32) {
+        match axis {
+            Axis::Across => self.view.0 = view,
+            Axis::Down => self.view.1 = view,
+        }
+        self.settle();
+    }
+
+    /// A drag of the picture begins with the mouse here.
+    pub fn pan_start(&mut self, x: f32, y: f32) {
+        self.drag = Some(Drag::Picture((x, y), self.view));
+    }
+
+    /// Whether the picture itself is being dragged.
+    #[must_use]
+    pub fn panning(&self) -> bool {
+        matches!(self.drag, Some(Drag::Picture(..)))
+    }
+
+    /// Whether the picture or a scroll bar is being dragged.
+    #[must_use]
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// The mouse went here while the picture or a scroll bar is dragged.
+    pub fn drag_to(&mut self, x: f32, y: f32) {
+        match self.drag {
+            Some(Drag::Picture((mx, my), (vx, vy))) => {
+                self.view = (vx + x - mx, vy + y - my);
+                self.settle();
+            }
+            Some(Drag::Bar(axis, mouse, view)) => {
+                let Some(bar) = self.bar(axis) else {
+                    return;
+                };
+                let hidden = axis.of(self.drawn()) - axis.of(self.room());
+                let way = (bar.track - bar.handle).max(1.0);
+                self.scroll(axis, view - (axis.of((x, y)) - mouse) / way * hidden);
+            }
+            None => {}
+        }
+    }
+
+    /// The drag is over.
+    pub fn drag_end(&mut self) {
+        self.drag = None;
     }
 
     /// How far apart the ruler's ticks and its numbers are, in mm (ScanIt's own `paint_ruler`):
@@ -329,12 +452,51 @@ mod tests {
         let mut p = pane();
         p.set_percent(100.0);
         p.pan_start(100.0, 100.0);
-        p.pan_to(9000.0, 9000.0);
+        p.drag_to(9000.0, 9000.0);
         assert_eq!(p.origin(), (0.0, 0.0));
-        p.pan_to(-9000.0, -9000.0);
+        p.drag_to(-9000.0, -9000.0);
         assert_eq!(p.origin(), (-500.0, -600.0));
-        p.pan_end();
+        p.drag_end();
         assert!(!p.panning());
+    }
+
+    #[test]
+    fn a_scroll_bar_moves_the_picture() {
+        let mut p = pane();
+        assert_eq!(p.bar(Axis::Down), None);
+        assert_eq!(p.bar_at(495.0, 100.0), None);
+        p.set_percent(100.0);
+        p.pan_start(0.0, 0.0);
+        p.drag_to(9000.0, 9000.0);
+        p.drag_end();
+        // 400 of 1000 seen, less the corner
+        let bar = p.bar(Axis::Down).unwrap();
+        assert_eq!((bar.track, bar.from, bar.handle), (390.0, 0.0, 156.0));
+        assert_eq!(p.bar_at(495.0, 100.0), Some(Axis::Down));
+        assert_eq!(p.bar_at(100.0, 395.0), Some(Axis::Across));
+        assert_eq!(p.bar_at(495.0, 395.0), None);
+        // the handle follows the mouse to the end and not past it
+        p.bar_press(Axis::Down, 495.0, 100.0);
+        assert!(p.dragging() && !p.panning());
+        p.drag_to(495.0, 217.0);
+        assert!((p.origin().1 + 300.0).abs() < 0.1);
+        p.drag_to(495.0, 9000.0);
+        assert_eq!(p.origin(), (0.0, -600.0));
+        p.drag_end();
+        // beside the handle: one room back
+        p.bar_press(Axis::Down, 495.0, 5.0);
+        assert_eq!(p.origin(), (0.0, -200.0));
+    }
+
+    #[test]
+    fn a_handle_can_be_caught_at_the_biggest_zoom() {
+        let mut p = pane();
+        p.wheel(60.0, 250.0, 200.0);
+        for axis in [Axis::Across, Axis::Down] {
+            let bar = p.bar(axis).unwrap();
+            assert_eq!(bar.handle, LEAST_HANDLE);
+            assert!(bar.from + bar.handle <= bar.track);
+        }
     }
 
     #[test]

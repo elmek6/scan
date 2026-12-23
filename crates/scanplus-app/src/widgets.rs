@@ -8,6 +8,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Length, Padding, mouse};
 
+use crate::escape::Closable;
 use crate::look::{self, TEXT};
 use crate::window::{MainWindow, Message, SpinId};
 
@@ -287,7 +288,7 @@ pub fn combo<'a>(
         .center_y(FIELD - 2.0)
         .style(look::ground(look::PANEL));
     container(stack![
-        list,
+        Element::new(Closable(list.into())),
         container(patch).align_right(Length::Fill).padding(1)
     ])
     .width(width)

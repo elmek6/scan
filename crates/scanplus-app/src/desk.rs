@@ -3679,17 +3679,18 @@ pub fn reset_colors(window: &mut MainWindow) {
 }
 
 /// Puts the shown window where it was last closed, or at its preferred size, inside the
-/// screen's work area (`ASAMALAR.md`: it opened bigger than a scaled screen).
+/// work area of the screen it was on (`ASAMALAR.md`: it opened bigger than a scaled screen).
 pub fn place_window(window: &MainWindow, state: &SharedState) {
-    let Some(work) = placement::work_area() else {
-        return;
-    };
     let scale = f64::from(window.scale_factor).clamp(0.5, 8.0);
     let px = |logical: f64| (logical * scale).round() as i32;
     let saved = lock(state)
         .store
         .text(Setting::Geometry)
         .and_then(|t| Place::parse(&t));
+    let screen = saved.and_then(placement::work_area_at);
+    let Some(work) = screen.or_else(placement::work_area) else {
+        return;
+    };
     // the frame and title bar come on top of the size the window asks for
     let preferred = (px(PREFERRED.0 + 16.0), px(PREFERRED.1 + 40.0));
     placement::put_window(WINDOW_TITLE, placement::fit(saved, preferred, work));

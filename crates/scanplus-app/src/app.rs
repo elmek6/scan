@@ -8,7 +8,9 @@ use crate::desk::{self, SharedState};
 use crate::events::{self, SPLITTER};
 use crate::store::Store;
 use crate::window::{MainWindow, Message, PaneEvent, Splitter};
-use crate::{cardview, icons, later, look, paneview, popups, printview, saveview, sideview};
+use crate::{
+    cardview, escape, icons, later, look, paneview, popups, printview, saveview, sideview,
+};
 
 /// The box of the number question.
 pub const NUMBER_ID: iced::widget::Id = iced::widget::Id::new("number");
@@ -91,6 +93,10 @@ impl App {
                 iced::Event::Keyboard(keyboard::Event::ModifiersChanged(held)) => {
                     Some(Message::Modifiers(held))
                 }
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                }) if escape::taken() => None,
                 iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
                     if status == event::Status::Ignored
                         || key == keyboard::Key::Named(keyboard::key::Named::Escape) =>

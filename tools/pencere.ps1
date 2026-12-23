@@ -6,7 +6,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 shot  C:\...\a.png
 #   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 click 120 80 [right|middle|double]
-#   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 drag  100 200 300 260 [ctrl|shift]
+#   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 drag  100 200 300 260 [ctrl|shift|middle]
 #   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 move  120 80
 #   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 wheel 120 80 -1      # -1 = bir tık aşağı
 #   powershell -ExecutionPolicy Bypass -File tools\pencere.ps1 keys  "{F5}"          # SendKeys sözdizimi
@@ -100,12 +100,14 @@ switch ($Verb) {
         Front
         $m = if ($Rest.Count -gt 4) { $Rest[4] } else { '' }
         $x1 = [int]$Rest[0]; $y1 = [int]$Rest[1]; $x2 = [int]$Rest[2]; $y2 = [int]$Rest[3]
+        $b = Btn $m
         At $x1 $y1; Mod $m $true
-        [W]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 150      # program tuşu önce görsün
+        [W]::mouse_event($b[0], 0, 0, 0, [IntPtr]::Zero)
         for ($i = 1; $i -le 10; $i++) {
             At ([int]($x1 + ($x2 - $x1) * $i / 10)) ([int]($y1 + ($y2 - $y1) * $i / 10))
         }
-        [W]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+        [W]::mouse_event($b[1], 0, 0, 0, [IntPtr]::Zero)
         Mod $m $false
     }
     'wheel' {

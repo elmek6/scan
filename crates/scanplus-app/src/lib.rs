@@ -11,6 +11,7 @@ mod cardview;
 mod clock;
 pub mod cropbox;
 mod desk;
+mod escape;
 mod events;
 pub mod gesture;
 #[cfg(test)]
