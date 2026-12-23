@@ -29,6 +29,7 @@ USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 | ✅ | B6+ Print: elle yüzde, Status/Type satırları, önizlemede sürükleyerek konum, sayfa sayfa basma + Esc ile durdurma (basma denenmedi) | `cb2ff14` |
 | ✅ | C1 arayüz Slint'ten iced 0.14'e taşındı (bütün sayfalar; `--demo` ile pencerede denendi: tarama, kırpma, kart taşıma, cetvel, Straighten, Print önizlemesinde sürükleme, Save sayfası) | `b122b52`..`12d8934` (dal `iced`) | |
 | ✅ | C2 iced pencere denemesi: kaydırma çubukları fareyle tutulur, Esc açılır listeyi kapatır, tekerlek + düğmesinin üstünde de zoom yapar, pencere kapandığı ekranda açılır | 2026-12-23 | |
+| ✅ | C3 dağıtım klasörü kendi başına çalışır (VC++ kitaplığı exe içinde), katman testinden Slint satırı kalktı | 2026-12-23 | |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 

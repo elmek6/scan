@@ -72,6 +72,9 @@ if errorlevel 1 (
 
 echo.
 echo === Release derlemesi ===
+rem Visual C++ calisma kitapligi (VCRUNTIME140.dll) exe'nin icine girer: klasor baska bir
+rem bilgisayara kopyalaninca da hicbir sey kurmadan calisir.
+set "RUSTFLAGS=-C target-feature=+crt-static"
 cargo build --release
 if errorlevel 1 (
     echo.
