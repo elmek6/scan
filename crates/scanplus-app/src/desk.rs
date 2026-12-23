@@ -549,7 +549,7 @@ pub fn refresh_commands(window: &mut MainWindow, state: &SharedState) {
             .iter()
             .flat_map(|caps| caps.resolutions.iter())
             .map(|dpi| DpiSlot {
-                title: format!("{dpi} dpi").into(),
+                title: format!("{dpi} dpi"),
                 enabled: true,
                 bold: false,
                 checked: *dpi == st.scan_dpi,
@@ -739,7 +739,7 @@ fn refresh_devices(window: &mut MainWindow, state: &SharedState) {
     let labels: Vec<String> = if found.is_empty() {
         vec!["No scanner found".into()]
     } else {
-        found.iter().map(|info| device_label(info).into()).collect()
+        found.iter().map(device_label).collect()
     };
     window.device_items = labels;
     window.device_index = 0;
@@ -849,10 +849,10 @@ fn set_bed(window: &mut MainWindow, w: f64, h: f64) {
 
 /// Writes `crop` (bed mm) in the Crop section's boxes and draws it where it is `shown`.
 pub fn show_crop_box(window: &mut MainWindow, crop: Rect, shown: Rect) {
-    window.crop_x = format!("{:.1}", crop.x).into();
-    window.crop_y = format!("{:.1}", crop.y).into();
-    window.crop_w = format!("{:.1}", crop.w).into();
-    window.crop_h = format!("{:.1}", crop.h).into();
+    window.crop_x = format!("{:.1}", crop.x);
+    window.crop_y = format!("{:.1}", crop.y);
+    window.crop_w = format!("{:.1}", crop.w);
+    window.crop_h = format!("{:.1}", crop.h);
     window.crop_x_mm = shown.x as f32;
     window.crop_y_mm = shown.y as f32;
     window.crop_w_mm = shown.w as f32;
@@ -913,9 +913,8 @@ pub fn update_crop_info(window: &mut MainWindow, state: &SharedState) {
     window.crop_info = format!(
         "Scan size: {w} x {h} pixels at {} dpi ({mb:.1} MB uncompressed)",
         settings.scan_dpi
-    )
-    .into();
-    window.size_text = format!("{w} x {h} px, {mb:.1} MB").into();
+    );
+    window.size_text = format!("{w} x {h} px, {mb:.1} MB");
 }
 
 /// The Prescan bar's text, tip and enabled state: the button doubles as Abort while a scan
@@ -927,7 +926,7 @@ fn update_prescan_bar(window: &mut MainWindow, state: &SharedState) {
     window.prescan_label = if busy {
         "Abort".into()
     } else {
-        st.mode.button_label().into()
+        st.mode.button_label()
     };
     window.prescan_enabled = ready || busy;
     window.prescan_menu_enabled = !busy && st.capabilities.is_some();
@@ -943,8 +942,7 @@ fn update_prescan_bar(window: &mut MainWindow, state: &SharedState) {
             "Prescan the whole bed at {} dpi; the + of its card then scans the crop box again (F5)",
             st.mode.dpi()
         )
-    }
-    .into();
+    };
 }
 
 pub fn update_dpi_menu(window: &mut MainWindow, state: &SharedState) {
@@ -968,8 +966,7 @@ pub fn update_dpi_menu(window: &mut MainWindow, state: &SharedState) {
                     "{} {} dpi",
                     if mode.is_full() { "Scan" } else { "Prescan" },
                     mode.dpi()
-                )
-                .into(),
+                ),
                 enabled: true,
                 bold: mode.is_full(),
                 checked: current,
@@ -1096,8 +1093,7 @@ fn show_view(window: &mut MainWindow, state: &SharedState) {
                 "{}  ({fw} x {fh} px, {} dpi)",
                 scan.name,
                 dpi_text(scan.dpi)
-            )
-            .into();
+            );
             let filter = (scan.settings.adjust.descreen, scan.settings.adjust.sharpen);
             show_picture(window, &picture);
             window.pane.picture_full_w = fw as f32;
@@ -1118,7 +1114,7 @@ fn show_view(window: &mut MainWindow, state: &SharedState) {
             let turned = st.shown().turns % 2 == 1;
             let (w, h) = (batch.image.width, batch.image.height);
             let (w, h) = if turned { (h, w) } else { (w, h) };
-            window.view_label = batch.tip().into();
+            window.view_label = batch.tip();
             show_picture(window, &picture);
             window.pane.picture_full_w = w as f32;
             set_bed(window, f64::from(w) * k, f64::from(h) * k);
@@ -1185,8 +1181,7 @@ fn draw_overlay(window: &mut MainWindow, state: &SharedState) {
                     format!("{:.1} mm  \u{b7}  {}", r.length_mm(dpi), r.label())
                 } else {
                     r.label()
-                }
-                .into(),
+                },
                 chosen,
             }
         })
@@ -1199,8 +1194,7 @@ fn draw_overlay(window: &mut MainWindow, state: &SharedState) {
             "{:.1} mm, pointing at {:.1}\u{b0}",
             line.length_mm(dpi),
             line.angle()
-        )
-        .into();
+        );
     }
 }
 
@@ -1855,8 +1849,8 @@ pub fn refresh_cards(window: &mut MainWindow, state: &SharedState) {
                 CardItem {
                     separator: false,
                     mother: matches!(card.key, CardKey::Batch(_)),
-                    name: card.name.into(),
-                    tip: card.tip.into(),
+                    name: card.name,
+                    tip: card.tip,
                     ticked: card.ticked,
                     selected: card.selected,
                     unsaved: card.unsaved,
@@ -1868,7 +1862,7 @@ pub fn refresh_cards(window: &mut MainWindow, state: &SharedState) {
         .collect();
     CARD_IMAGES.with(|cache| cache.borrow_mut().retain(|k, _| seen.contains(k)));
     window.cards = items;
-    let groups: Vec<String> = session.filter_items().into_iter().map(Into::into).collect();
+    let groups: Vec<String> = session.filter_items().into_iter().collect();
     window.group_items = groups;
     window.group_index = session.filter_index();
     window.group_enabled = !session.batches().is_empty();
@@ -2254,13 +2248,10 @@ pub fn update_save_page(window: &mut MainWindow, state: &SharedState) {
     let paths = form.paths(&names);
     let lines: Vec<String> = paths
         .iter()
-        .filter_map(|p| {
-            p.file_name()
-                .map(|n| n.to_string_lossy().into_owned().into())
-        })
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
-    window.save_which = which.into();
-    window.save_files_label = savepage::files_label(paths.len()).into();
+    window.save_which = which;
+    window.save_files_label = savepage::files_label(paths.len());
     window.save_files = lines;
     window.save_as_enabled = paths.len() == 1;
 }
@@ -2377,7 +2368,7 @@ fn open_settings(window: &mut MainWindow, state: &SharedState) {
         .iter()
         .position(|t| *t == options.tiff_compression)
         .unwrap_or(1);
-    window.settings_percent = format!("{:.2}", st.ruler_percent).into();
+    window.settings_percent = format!("{:.2}", st.ruler_percent);
     drop(st);
     window.settings_visible = true;
 }
@@ -2573,16 +2564,13 @@ fn open_print(window: &mut MainWindow, state: &SharedState, only: Option<CardKey
         .collect::<Vec<_>>();
     window.printer_index = printers.iter().position(|p| *p == printer).unwrap_or(0);
     show_printer_info(window, &printer);
-    window.print_all_label = format!("All scans ({n})").into();
-    window.print_ticked_label = format!("Ticked scans ({})", ticked.len()).into();
+    window.print_all_label = format!("All scans ({n})");
+    window.print_ticked_label = format!("Ticked scans ({})", ticked.len());
     window.print_ticked_enabled = !ticked.is_empty();
-    window.print_current_label = current
-        .and_then(|i| pages.get(i))
-        .map_or_else(
-            || "Current scan".to_owned(),
-            |p| format!("Current scan ({})", p.name),
-        )
-        .into();
+    window.print_current_label = current.and_then(|i| pages.get(i)).map_or_else(
+        || "Current scan".to_owned(),
+        |p| format!("Current scan ({})", p.name),
+    );
     window.print_current_enabled = current.is_some();
     window.print_count = n as i32;
     window.print_range = match form.range_mode {
@@ -2596,17 +2584,14 @@ fn open_print(window: &mut MainWindow, state: &SharedState, only: Option<CardKey
     window.print_reverse = form.reverse;
     window.print_copies = 1;
     window.print_collate = form.collate;
-    window.scale_items = ScaleChoice::list_labels()
-        .into_iter()
-        .map(String::from)
-        .collect::<Vec<_>>();
+    window.scale_items = ScaleChoice::list_labels().into_iter().collect::<Vec<_>>();
     window.scale_index = form.scale.list_index();
     if let ScaleChoice::Percent(value) = form.scale {
-        window.print_percent = format!("{value}").into();
+        window.print_percent = format!("{value}");
     }
     window.arrange_items = scanplus_print::ARRANGE
         .iter()
-        .map(|k| String::from(arrange_label(*k)))
+        .map(|k| arrange_label(*k))
         .collect::<Vec<_>>();
     window.arrange_index = scanplus_print::ARRANGE
         .iter()
@@ -2622,11 +2607,10 @@ fn open_print(window: &mut MainWindow, state: &SharedState, only: Option<CardKey
         .unwrap_or(0);
     window.print_auto_rotate = form.auto_rotate;
     window.print_auto_center = form.auto_center;
-    window.print_pos_x = format!("{:.1}", form.position_mm.0).into();
-    window.print_pos_y = format!("{:.1}", form.position_mm.1).into();
+    window.print_pos_x = format!("{:.1}", form.position_mm.0);
+    window.print_pos_y = format!("{:.1}", form.position_mm.1);
     window.resolution_items = std::iter::once("As scanned".to_owned())
         .chain(RESOLUTIONS.iter().map(|d| format!("{d} dpi")))
-        .map(String::from)
         .collect::<Vec<_>>();
     window.resolution_index = RESOLUTIONS
         .iter()
@@ -2722,8 +2706,8 @@ pub fn update_print(window: &mut MainWindow, state: &SharedState) {
         w: (aw * s) as f32,
         h: (ah * s) as f32,
     };
-    window.paper_w_label = scanplus_print::fmt_mm(pw).into();
-    window.paper_h_label = scanplus_print::fmt_mm(ph).into();
+    window.paper_w_label = scanplus_print::fmt_mm(pw);
+    window.paper_h_label = scanplus_print::fmt_mm(ph);
     // on a scaled screen the pictures are made for its own pixels
     let sharp = f64::from(window.scale_factor).clamp(1.0, 4.0);
     let mut items = Vec::new();
@@ -2767,7 +2751,7 @@ pub fn update_print(window: &mut MainWindow, state: &SharedState) {
     }
     window.preview_items = items;
     let n = sheets.len();
-    window.sheet_label = format!("{} of {n}", if n > 0 { ps.sheet + 1 } else { 0 }).into();
+    window.sheet_label = format!("{} of {n}", if n > 0 { ps.sheet + 1 } else { 0 });
     window.sheet_back_enabled = ps.sheet > 0;
     window.sheet_on_enabled = ps.sheet + 1 < n;
     let info = sheets
@@ -2786,13 +2770,12 @@ pub fn update_print(window: &mut MainWindow, state: &SharedState) {
                 )
             },
         );
-    window.print_scan_info = info.into();
+    window.print_scan_info = info;
     window.print_paper_info = format!(
         "{} \u{d7} {} mm",
         scanplus_print::fmt_mm(pw),
         scanplus_print::fmt_mm(ph)
-    )
-    .into();
+    );
     window.resolution_enabled = form.resolution_applies();
     window.print_ok_enabled = !chosen.is_empty() && !ps.printers.is_empty();
     st.print = Some(ps);
@@ -2833,8 +2816,8 @@ fn show_printer_info(window: &mut MainWindow, printer: &str) {
             None => ("-".to_owned(), printer.to_owned()),
         }
     };
-    window.printer_status = status.into();
-    window.printer_type = kind.into();
+    window.printer_status = status;
+    window.printer_type = kind;
 }
 
 /// A press at `(px, py)` of the sheet preview: on the first scan of the shown sheet, a drag
@@ -2885,8 +2868,8 @@ pub fn print_drag(window: &mut MainWindow, state: &SharedState, dx: f32, dy: f32
             ((y + f64::from(dy) / s) * k).max(0.0),
         )
     };
-    window.print_pos_x = format!("{:.1}", position.0).into();
-    window.print_pos_y = format!("{:.1}", position.1).into();
+    window.print_pos_x = format!("{:.1}", position.0);
+    window.print_pos_y = format!("{:.1}", position.1);
     update_print(window, state);
 }
 
@@ -3069,8 +3052,7 @@ fn print_step(window: &mut MainWindow, state: &SharedState) {
     window.status_text = format!(
         "Printing sheet {} of {total} to {}...  (Esc stops)",
         run.next, run.printer
-    )
-    .into();
+    );
     PRINT_RUN.with(|cell| *cell.borrow_mut() = Some(run));
     // the window draws and answers between two sheets
     later::after(Duration::from_millis(15), print_step);

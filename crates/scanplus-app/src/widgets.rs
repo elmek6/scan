@@ -4,7 +4,7 @@
 use iced::widget::image::Handle;
 use iced::widget::{
     Column, Space, TextInput, button, checkbox, column, container, image, mouse_area, pick_list,
-    radio, row, slider, text, text_input, tooltip,
+    radio, row, slider, stack, text, text_input, tooltip,
 };
 use iced::{Alignment, Color, Element, Length, Padding, mouse};
 
@@ -22,17 +22,28 @@ pub const TOOL_ARROW: f32 = 14.0;
 /// The width of a toolbar's dividing line.
 pub const TOOL_LINE: f32 = 9.0;
 
+/// The height of a line of text: whole pixels, so that what stands under it is not blurred.
+const LINE: text::LineHeight = text::LineHeight::Absolute(iced::Pixels(16.0));
+
+/// Between a box's edge and its text: 3 + 16 + 4 make its 23 px.
+const BOX_PADDING: Padding = Padding {
+    top: 3.0,
+    right: 5.0,
+    bottom: 4.0,
+    left: 5.0,
+};
+
 /// How a note waits before it shows (ScanIt's own 150 ms).
 const TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// Ordinary text.
 pub fn words<'a>(what: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
-    text(what).size(TEXT).color(look::INK)
+    text(what).size(TEXT).line_height(LINE).color(look::INK)
 }
 
 /// A side note.
 pub fn weak<'a>(what: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
-    text(what).size(TEXT).color(look::WEAK)
+    text(what).size(TEXT).line_height(LINE).color(look::WEAK)
 }
 
 /// Bold text.
@@ -63,7 +74,7 @@ pub fn with_tip<'a>(
     }
     tooltip(
         content,
-        container(text(tip).size(TEXT))
+        container(text(tip).size(TEXT).line_height(LINE))
             .padding([4, 6])
             .style(look::note),
         tooltip::Position::Bottom,
@@ -96,7 +107,7 @@ pub fn tool_button<'a>(
         .spacing(4)
         .align_y(Alignment::Center);
     if !label.is_empty() {
-        face = face.push(text(label).size(TEXT).font(look::BOLD));
+        face = face.push(text(label).size(TEXT).line_height(LINE).font(look::BOLD));
     }
     if let Some(open) = menu {
         let small = button(container(arrow(false, enabled)).center(Length::Fill))
@@ -155,7 +166,12 @@ pub fn push<'a>(
     if handle.is_some() {
         face = face.push(icon(handle, 16.0, enabled));
     }
-    face = face.push(text(label).size(TEXT).wrapping(text::Wrapping::None));
+    face = face.push(
+        text(label)
+            .size(TEXT)
+            .line_height(LINE)
+            .wrapping(text::Wrapping::None),
+    );
     // the letters are about 6.5 px wide: enough to know whether 88 px is too little
     let wide = label.chars().count() as f32 * 6.5 + if handle.is_some() { 21.0 } else { 0.0 };
     button(
@@ -183,6 +199,7 @@ pub fn check<'a>(
         .size(13)
         .spacing(6)
         .text_size(TEXT)
+        .text_line_height(LINE)
         .style(look::check)
         .on_toggle_maybe(enabled.then_some(tick))
         .into()
@@ -194,6 +211,7 @@ pub fn choice<'a>(label: &'a str, checked: bool, press: Message) -> Element<'a, 
         .size(14)
         .spacing(6)
         .text_size(TEXT)
+        .text_line_height(LINE)
         .style(look::round)
         .into()
 }
@@ -231,6 +249,7 @@ pub fn combo<'a>(
         let face = row![
             text(shown)
                 .size(TEXT)
+                .line_height(LINE)
                 .color(look::DISABLED)
                 .wrapping(text::Wrapping::None)
                 .width(Length::Fill),
@@ -245,25 +264,35 @@ pub fn combo<'a>(
             .style(look::framed(look::WINDOW, look::BUTTON_EDGE, 0.0))
             .into();
     }
+    // a long name stays on one line (unbreakable spaces) and is cut under the arrow
     let entries: Vec<Entry> = items
         .iter()
         .enumerate()
         .map(|(at, words)| Entry {
             at,
-            words: words.clone(),
+            words: words.replace(' ', "\u{a0}"),
         })
         .collect();
     let chosen = entries.get(index).cloned();
-    pick_list(entries, chosen, move |entry| choose(entry.at))
-        .width(width)
-        .padding(Padding::from([3.7, 5.0]))
+    let list = pick_list(entries, chosen, move |entry| choose(entry.at))
+        .width(Length::Fill)
+        .padding(BOX_PADDING)
         .text_size(TEXT)
-        .handle(pick_list::Handle::Arrow {
-            size: Some(10.0.into()),
-        })
+        .text_line_height(LINE)
+        .handle(pick_list::Handle::None)
         .style(look::combo)
-        .menu_style(look::combo_menu)
-        .into()
+        .menu_style(look::combo_menu);
+    let patch = container(arrow(false, true))
+        .center_x(17)
+        .center_y(FIELD - 2.0)
+        .style(look::ground(look::PANEL));
+    container(stack![
+        list,
+        container(patch).align_right(Length::Fill).padding(1)
+    ])
+    .width(width)
+    .clip(true)
+    .into()
 }
 
 /// A one-line box to type in; add `.on_submit` or `.id` to it where needed.
@@ -275,8 +304,9 @@ pub fn edit<'a>(
 ) -> TextInput<'a, Message> {
     text_input("", value)
         .width(width)
-        .padding(Padding::from([3.7, 5.0]))
+        .padding(BOX_PADDING)
         .size(TEXT)
+        .line_height(LINE)
         .style(look::input)
         .on_input_maybe(enabled.then_some(typed))
 }
@@ -297,15 +327,19 @@ pub fn spin<'a>(
         button(container(arrow(up, enabled)).center(Length::Fill))
             .padding(0)
             .width(15)
-            .height(FIELD / 2.0)
+            .height(FIELD / 2.0 - 1.0)
             .style(look::flat(false))
             .on_press_maybe(enabled.then_some(Message::SpinStep(id, if up { 1 } else { -1 })))
     };
-    row![
-        edit(&shown, width - 15.0, enabled, move |typed| {
-            Message::SpinTyped(id, typed)
-        }),
-        column![step(true), step(false)]
+    // the arrows lie inside the box, at its right edge
+    let typed = edit(&shown, width, enabled, move |typed| {
+        Message::SpinTyped(id, typed)
+    });
+    stack![
+        typed,
+        container(column![step(true), step(false)])
+            .align_right(width)
+            .padding(1)
     ]
     .into()
 }

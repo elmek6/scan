@@ -158,6 +158,8 @@ pub fn run(demo_only: bool) -> iced::Result {
         .settings(iced::Settings {
             default_font: look::FONT,
             default_text_size: look::TEXT.into(),
+            // the arrow heads and slanted lines of the drawings
+            antialiasing: true,
             ..iced::Settings::default()
         })
         .window(iced::window::Settings {

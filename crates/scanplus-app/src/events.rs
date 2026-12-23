@@ -318,11 +318,9 @@ fn itself(window: &mut MainWindow, state: &SharedState, message: Message) {
             window.scale_factor = factor;
             desk::place_window(window, state);
         }
-        Message::CloseRequested => {
-            if desk::maybe_discard(window, state) {
-                desk::stop_and_remember(window, state);
-                window.quit = true;
-            }
+        Message::CloseRequested if desk::maybe_discard(window, state) => {
+            desk::stop_and_remember(window, state);
+            window.quit = true;
         }
         _ => {}
     }

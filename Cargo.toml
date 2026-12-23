@@ -31,3 +31,7 @@ print_stdout = "warn"
 opt-level = 3
 lto = "thin"
 strip = true
+
+# The tests draw whole pages without a window: the outside crates that draw are slow unoptimized.
+[profile.dev.package."*"]
+opt-level = 2
