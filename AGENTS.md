@@ -163,7 +163,7 @@ AGENTS.md             # bu dosya (tek talimat kaynağı); .claude/CLAUDE.md buna
 ASAMALAR.md           # nerede kaldık: aşamalar, süreler, açık kalemler, sapmalar, maliyet
 Derle.bat             # kullanıcının çift tıkladığı tek giriş
 Cargo.toml / .lock    # workspace (resolver 3, edition 2024, paylaşılan lint'ler)
-portable/             # Derle.bat üretir: Scan+.exe + lisanslar, kopyalanınca çalışır (git dışında)
+portable/             # Derle.bat üretir: Scan+.exe + VCRUNTIME140.dll + lisanslar, kopyalanınca çalışır (git dışında)
 crates/               # katmanlar yukarıdaki tabloda
 docs/                 # PLAN.md (mimari), avare.md (yabancı agent işleri)
 tools/                # Python ile karşılaştırma betikleri

@@ -72,9 +72,6 @@ if errorlevel 1 (
 
 echo.
 echo === Release derlemesi ===
-rem Visual C++ calisma kitapligi (VCRUNTIME140.dll) exe'nin icine girer: klasor baska bir
-rem bilgisayara kopyalaninca da hicbir sey kurmadan calisir.
-set "RUSTFLAGS=-C target-feature=+crt-static"
 cargo build --release
 if errorlevel 1 (
     echo.
@@ -87,13 +84,20 @@ if not exist "%BUILT%" (
     goto :dur
 )
 
-rem Dagitim klasoru: portable = Scan+.exe + ucuncu taraf lisanslari (tasinabilir, kurulum yok).
+rem Dagitim klasoru: portable = Scan+.exe + VCRUNTIME140.dll + ucuncu taraf lisanslari (tasinabilir, kurulum yok).
 rem Klasor silinmez, yalnizca bu dosyalarin uzerine yazilir.
 mkdir "%DIST%\LICENSES" >nul 2>&1
 copy /Y "%BUILT%" "%EXE%" >nul
 if errorlevel 1 (
     echo.
     echo Program klasore kopyalanamadi: "%EXE%"
+    goto :dur
+)
+rem Exe'nin istedigi Visual C++ calisma kitapligi yaninda durur: baska bilgisayarda kurulum gerekmez.
+copy /Y "%SystemRoot%\System32\vcruntime140.dll" "%DIST%\VCRUNTIME140.dll" >nul
+if errorlevel 1 (
+    echo.
+    echo VCRUNTIME140.dll klasore kopyalanamadi.
     goto :dur
 )
 if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%DIST%\LICENSES\icons-LICENSE.txt" >nul
