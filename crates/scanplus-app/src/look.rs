@@ -11,8 +11,12 @@ pub const BOLD: iced::Font = iced::Font {
     weight: iced::font::Weight::Bold,
     ..FONT
 };
-/// The size of ordinary text.
-pub const TEXT: f32 = 12.0;
+/// The size of ordinary text (as in PDF Touch+).
+pub const TEXT: f32 = 14.0;
+/// The numbers of the coordinate rulers: the smallest text there is.
+pub const SMALL: f32 = 12.0;
+/// The width a letter of ordinary text takes, about.
+pub const LETTER: f32 = 7.6;
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::from_rgb8(r, g, b)

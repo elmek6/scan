@@ -17,11 +17,11 @@ use crate::window::{CropField, MainWindow, Message, Popup, SpinId};
 /// The height of the bar under the column.
 const BAR: f32 = 44.0;
 /// The width of the labels before the crop box fields.
-const CROP_LABEL: f32 = 60.0;
+const CROP_LABEL: f32 = 68.0;
 /// The width of the labels of the Color section (the longest is "B/W threshold:").
-const COLOR_LABEL: f32 = 82.0;
+const COLOR_LABEL: f32 = 95.0;
 /// The width of the Gamma box.
-const GAMMA: f32 = 70.0;
+const GAMMA: f32 = 80.0;
 
 /// Draws it.
 pub fn view(window: &MainWindow) -> Element<'_, Message> {
@@ -98,7 +98,7 @@ fn section<'a>(
         .height(1)
         .style(look::ground(look::SEPARATOR));
     let arrow = text(if opened { "\u{25be}" } else { "\u{25b8}" })
-        .size(12)
+        .size(TEXT)
         .color(look::WEAK);
     let title = row![widgets::bold(part.title()), arrow]
         .spacing(4)
@@ -106,7 +106,7 @@ fn section<'a>(
     let header = button(container(title).center_y(Length::Fill))
         .padding(Padding::ZERO.left(2))
         .width(Length::Fill)
-        .height(22)
+        .height(25)
         .style(|_, _| button::Style {
             text_color: look::INK,
             ..button::Style::default()
@@ -293,7 +293,7 @@ mod tests {
             shoot(&mut all, name);
         }
 
-        all.window.left_width = 225.0;
+        all.window.left_width = 250.0;
         all.window.height = 620.0;
         all.window.device_trouble = true;
         all.window.device_note =

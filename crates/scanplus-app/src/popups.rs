@@ -11,18 +11,16 @@ use iced::widget::{
 use iced::{Alignment, Color, Element, Length, Padding, mouse};
 
 use crate::events::{MENU_BAR, STATUS, ZOOMS};
-use crate::look::{self, TEXT};
+use crate::look::{self, LETTER, TEXT};
 use crate::widgets;
 use crate::window::{DpiSlot, MainWindow, MenuSlot, Message, Popup};
 
-/// The width a letter of a menu or a button takes, about.
-const LETTER: f32 = 6.5;
-/// The same for a bold letter.
-const BOLD_LETTER: f32 = 7.2;
+/// The width a bold letter takes, about.
+const BOLD_LETTER: f32 = 8.4;
 /// The height of a line of a menu with icons.
 const ROW: f32 = 24.0;
 /// The height of a line of a resolution menu.
-const DPI_ROW: f32 = 22.0;
+const DPI_ROW: f32 = 24.0;
 /// The height of a dividing line.
 const DIVIDER: f32 = 7.0;
 /// The room round the lines of a menu.
@@ -32,11 +30,13 @@ const MARGIN: f32 = 4.0;
 /// The narrowest menu with icons.
 const NARROWEST: f32 = 140.0;
 /// The width of the zoom button.
-const ZOOM_WIDTH: f32 = 96.0;
+const ZOOM_WIDTH: f32 = 112.0;
 /// The width of the zoom button's arrow.
 const ZOOM_ARROW: f32 = 14.0;
 /// The width of the progress bar.
 const PROGRESS: f32 = 120.0;
+/// The width of the window that shows how far the printing is.
+const PRINTING: f32 = 320.0;
 /// The note of the zoom button.
 const ZOOM_TIP: &str = "Zoom: 100 % shows each pixel of the picture on one screen pixel (1:1).\n\
      Click: 1:1, click again: back to the zoom before. The arrow: more sizes.";
@@ -105,7 +105,7 @@ fn stuck<'a>() -> Element<'a, Message> {
         .font(look::BOLD)
         .color(Color::from_rgb8(0xc0, 0, 0))
         .wrapping(Wrapping::None);
-    button(face)
+    button(container(face).center_y(Length::Fill))
         .padding([0, 5])
         .height(Length::Fill)
         .style(look::flat(false))
@@ -131,7 +131,7 @@ fn zoom_button<'a>(window: &MainWindow) -> Element<'a, Message> {
     .height(Length::Fill)
     .style(look::flat(false))
     .on_press_maybe(enabled.then_some(Message::ZoomPressed));
-    let small = text("\u{25bc}").size(6).color(ink);
+    let small = text("\u{25bc}").size(8).color(ink);
     let more = button(container(small).center(Length::Fill))
         .padding(0)
         .width(ZOOM_ARROW)
@@ -151,16 +151,16 @@ fn zoom_button<'a>(window: &MainWindow) -> Element<'a, Message> {
     .into()
 }
 
-/// The progress bar, filled up to `fraction`.
-fn progress<'a>(fraction: f32) -> Element<'a, Message> {
-    let done = (PROGRESS - 2.0) * fraction.clamp(0.0, 1.0);
+/// A progress bar `width` px wide, filled up to `fraction`.
+fn progress<'a>(fraction: f32, width: f32) -> Element<'a, Message> {
+    let done = (width - 2.0) * fraction.clamp(0.0, 1.0);
     let filled = container(Space::new())
         .width(done)
         .height(Length::Fill)
         .style(look::ground(look::ACCENT));
     container(filled)
         .padding(1)
-        .width(PROGRESS)
+        .width(width)
         .height(14)
         .style(look::framed(look::BUTTON, look::BUTTON_EDGE, 0.0))
         .into()
@@ -184,7 +184,7 @@ pub fn status(window: &MainWindow) -> Element<'_, Message> {
         .push(zoom_button(window))
         .push(widgets::weak(&window.size_text).wrapping(Wrapping::None));
     if window.progress_visible {
-        line = line.push(progress(window.progress_fraction));
+        line = line.push(progress(window.progress_fraction, PROGRESS));
     }
     container(line)
         .padding(Padding::from([1.0, 4.0]))
@@ -192,6 +192,24 @@ pub fn status(window: &MainWindow) -> Element<'_, Message> {
         .height(STATUS)
         .style(look::framed(look::PANEL, look::BUTTON_EDGE, 0.0))
         .into()
+}
+
+/// The window over everything while the sheets go to the printer (PDF Touch+'s own).
+pub fn printing(window: &MainWindow) -> Element<'_, Message> {
+    let percent = (window.progress_fraction.clamp(0.0, 1.0) * 100.0).round();
+    let inside = column![
+        widgets::bold("Print"),
+        widgets::words("Printing\u{2026}"),
+        progress(window.progress_fraction, PRINTING - 24.0),
+        row![
+            widgets::words(format!("{percent}%")).width(Length::Fill),
+            widgets::push("Cancel", None, true, false, Message::PrintStop),
+        ]
+        .align_y(Alignment::Center),
+    ]
+    .spacing(8)
+    .padding(12);
+    widgets::modal(window, PRINTING, inside)
 }
 
 // ------------------------------------------------------------------ the pop-up menus
@@ -556,5 +574,7 @@ mod tests {
         shoot(&mut app, "status_busy");
         app.window.width = 900.0;
         shoot(&mut app, "status_narrow");
+        app.window.printing = true;
+        shoot(&mut app, "printing");
     }
 }

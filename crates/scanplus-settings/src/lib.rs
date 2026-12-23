@@ -185,6 +185,8 @@ pub enum PrintSetting {
     PositionX,
     /// Manual vertical position.
     PositionY,
+    /// All, odd or even scans (Scan+ only: ScanIt has no such choice).
+    Subset,
 }
 
 impl SettingKey for PrintSetting {
@@ -201,6 +203,7 @@ impl SettingKey for PrintSetting {
         Self::AutoCenter,
         Self::PositionX,
         Self::PositionY,
+        Self::Subset,
     ];
 
     fn stored_name(self) -> &'static str {
@@ -217,6 +220,7 @@ impl SettingKey for PrintSetting {
             Self::AutoCenter => "print/auto_center",
             Self::PositionX => "print/position_x",
             Self::PositionY => "print/position_y",
+            Self::Subset => "print/subset",
         }
     }
 }

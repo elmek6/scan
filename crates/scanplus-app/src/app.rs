@@ -70,6 +70,9 @@ impl App {
         if window.print_visible {
             layers = layers.push(printview::view(window));
         }
+        if window.printing {
+            layers = layers.push(popups::printing(window));
+        }
         if window.settings_visible {
             layers = layers.push(saveview::settings(window));
         }

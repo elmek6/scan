@@ -83,6 +83,7 @@ fn test_all_key_names() {
         "print/auto_center",
         "print/position_x",
         "print/position_y",
+        "print/subset",
     ];
 
     assert_eq!(

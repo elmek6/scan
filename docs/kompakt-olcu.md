@@ -8,14 +8,14 @@ PDF Touch+'ta uygulanan düzenin (`PDF Touch+/docs/kompakt-olcu.md`) Scan+'a uya
 
 | Öğe | Değer |
 |---|---|
-| Yazı | 12 px |
-| Metin kutusu / açılır liste / sayı kutusu yüksekliği | 23 px, 1 px kenar, iç sol boşluk 5 px |
-| Düğme | 25 px yükseklik, en az 88 px genişlik, köşe 2 px |
-| Onay kutusu karesi | 13 px; radyo dairesi 14 px |
-| Açılır liste satırı | 21 px |
+| Yazı | 14 px, Segoe UI (2026-12-23, kullanıcı kararı: PDF Touch+ ile aynı); cetvel rakamları 12 px |
+| Metin kutusu / açılır liste / sayı kutusu yüksekliği | 26 px, 1 px kenar, iç sol boşluk 5 px |
+| Düğme | 28 px yükseklik, en az 88 px genişlik, köşe 2 px |
+| Onay kutusu karesi | 14 px; radyo dairesi 14 px |
+| Açılır liste satırı | 26 px |
 | Radyo satırı | 22 px |
 | Satırlar arası | 4 px |
-| Grup kutusu iç boşluğu | yanlar 8 px, alt 7 px; grup başlığı 22 px, normal ağırlık |
+| Grup kutusu iç boşluğu | yanlar 8 px, alt 7 px; grup başlığı 25 px, normal ağırlık |
 | Varsayılan düğme (OK, Print, Save) | mavi kenar + açık mavi zemin |
 
 ## Bileşenler

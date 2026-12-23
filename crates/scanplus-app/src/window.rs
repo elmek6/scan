@@ -9,6 +9,7 @@ use crate::action::Action;
 use crate::cropbox::Pointer;
 use crate::pane::Pane;
 use crate::sections::Part;
+use crate::sheetview::SheetView;
 
 /// One line of a menu.
 #[derive(Debug, Clone, Default)]
@@ -190,6 +191,17 @@ impl SpinId {
             Self::PrintCopies => window.print_copies,
         }
     }
+}
+
+/// A number of the Print window that is typed with its decimals and has arrows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrintNumber {
+    /// The percentage of the scaling.
+    Percent,
+    /// Position X, mm.
+    X,
+    /// Position Y, mm.
+    Y,
 }
 
 /// A box of the Crop section.
@@ -396,6 +408,8 @@ pub enum Message {
     PrintRange(i32),
     /// Reverse order.
     PrintReverse(bool),
+    /// All, odd or even scans.
+    PrintSubset(usize),
     /// Collate.
     PrintCollate(bool),
     /// Another scaling.
@@ -414,6 +428,8 @@ pub enum Message {
     PrintX(String),
     /// Position Y was typed.
     PrintY(String),
+    /// An arrow of such a box: one up (1) or down (-1).
+    PrintNudge(PrintNumber, i32),
     /// Another resolution.
     PrintResolution(usize),
     /// Print What.
@@ -426,6 +442,14 @@ pub enum Message {
     SheetMoved(f32, f32),
     /// The button went up.
     SheetReleased,
+    /// The mouse was pressed and let go on the preview without moving, at preview pixels.
+    SheetClicked(f32, f32),
+    /// The wheel turned over the preview.
+    SheetWheel(f32),
+    /// Another magnification of the preview, by its line in the list.
+    SheetZoom(usize),
+    /// Cancel in the window that shows how far the printing is.
+    PrintStop,
     /// Print (`true`) or Cancel.
     PrintDone(bool),
 
@@ -594,10 +618,12 @@ pub struct MainWindow {
     pub print_first: i32,
     pub print_last: i32,
     pub print_count: i32,
+    /// 0 all, 1 odd, 2 even.
+    pub subset_index: usize,
     pub print_reverse: bool,
     pub print_copies: i32,
     pub print_collate: bool,
-    /// The last line is "Custom percentage": `print_percent` is typed beside it.
+    /// The last line is "Custom percentage"; `print_percent` is typed under the list.
     pub scale_items: Vec<String>,
     pub scale_index: usize,
     pub print_percent: String,
@@ -625,7 +651,13 @@ pub struct MainWindow {
     pub print_scan_info: String,
     pub print_paper_info: String,
     pub print_ok_enabled: bool,
-    /// Where the sheet preview was pressed.
+    /// What the printer refused, shown in the window.
+    pub print_error: String,
+    /// The sheets are being sent to the printer.
+    pub printing: bool,
+    /// How the sheet preview is looked at.
+    pub sheet_view: SheetView,
+    /// Where the sheet preview was pressed; while it is pushed, where the mouse was last.
     pub sheet_drag: Option<(f32, f32)>,
 
     // the window itself
@@ -655,7 +687,7 @@ impl MainWindow {
             print_percent: "100".to_owned(),
             show_crop: true,
             cards_adding: true,
-            left_width: 225.0,
+            left_width: 250.0,
             right_width: 210.0,
             width: 1300.0,
             height: 820.0,
@@ -696,9 +728,15 @@ impl MainWindow {
             })
     }
 
+    /// Whether the scan on the sheet can be placed by hand: not centred, alone on its sheet.
+    #[must_use]
+    pub fn print_free(&self) -> bool {
+        !self.print_auto_center && self.arrange_index == 0
+    }
+
     /// Whether a window that takes the keyboard lies over everything.
     #[must_use]
     pub fn covered(&self) -> bool {
-        self.number_visible || self.settings_visible || self.print_visible
+        self.number_visible || self.settings_visible || self.print_visible || self.printing
     }
 }

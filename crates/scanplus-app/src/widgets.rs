@@ -1,5 +1,5 @@
 //! The controls every page of the window is made of, as tight as Windows' own
-//! (`docs/kompakt-olcu.md`): boxes 23 px high, buttons 25 px, text 12 px.
+//! (`docs/kompakt-olcu.md`): boxes 26 px high, buttons 28 px, text 14 px.
 
 use iced::widget::image::Handle;
 use iced::widget::{
@@ -13,9 +13,9 @@ use crate::look::{self, TEXT};
 use crate::window::{MainWindow, Message, SpinId};
 
 /// The height of a box.
-pub const FIELD: f32 = 23.0;
+pub const FIELD: f32 = 26.0;
 /// The height of a push button.
-pub const BUTTON: f32 = 25.0;
+pub const BUTTON: f32 = 28.0;
 /// The side of a toolbar button without label or arrow.
 pub const TOOL: f32 = 30.0;
 /// The width the arrow adds to a toolbar button.
@@ -24,9 +24,9 @@ pub const TOOL_ARROW: f32 = 14.0;
 pub const TOOL_LINE: f32 = 9.0;
 
 /// The height of a line of text: whole pixels, so that what stands under it is not blurred.
-const LINE: text::LineHeight = text::LineHeight::Absolute(iced::Pixels(16.0));
+const LINE: text::LineHeight = text::LineHeight::Absolute(iced::Pixels(19.0));
 
-/// Between a box's edge and its text: 3 + 16 + 4 make its 23 px.
+/// Between a box's edge and its text: 3 + 19 + 4 make its 26 px.
 const BOX_PADDING: Padding = Padding {
     top: 3.0,
     right: 5.0,
@@ -89,7 +89,7 @@ pub fn with_tip<'a>(
 /// The small arrow that opens a list.
 fn arrow<'a>(up: bool, enabled: bool) -> Element<'a, Message> {
     text(if up { "\u{25b2}" } else { "\u{25bc}" })
-        .size(6)
+        .size(8)
         .color(if enabled { look::WEAK } else { look::DISABLED })
         .into()
 }
@@ -173,8 +173,9 @@ pub fn push<'a>(
             .line_height(LINE)
             .wrapping(text::Wrapping::None),
     );
-    // the letters are about 6.5 px wide: enough to know whether 88 px is too little
-    let wide = label.chars().count() as f32 * 6.5 + if handle.is_some() { 21.0 } else { 0.0 };
+    // enough to know whether 88 px is too little
+    let wide =
+        label.chars().count() as f32 * look::LETTER + if handle.is_some() { 21.0 } else { 0.0 };
     button(
         container(face)
             .center_x(Length::Fill)
@@ -197,7 +198,7 @@ pub fn check<'a>(
 ) -> Element<'a, Message> {
     checkbox(checked)
         .label(label)
-        .size(13)
+        .size(14)
         .spacing(6)
         .text_size(TEXT)
         .text_line_height(LINE)
@@ -324,18 +325,28 @@ pub fn spin<'a>(
         Some((typing, so_far)) if *typing == id => so_far.clone(),
         _ => value.to_string(),
     };
+    let typed = edit(&shown, width, enabled, move |typed| {
+        Message::SpinTyped(id, typed)
+    });
+    with_arrows(typed, width, enabled, |by| Message::SpinStep(id, by))
+}
+
+/// `typed`, `width` px wide, with two small arrows inside it at its right edge; `step` is told
+/// 1 (up) or -1 (down).
+pub fn with_arrows<'a>(
+    typed: TextInput<'a, Message>,
+    width: f32,
+    enabled: bool,
+    step: impl Fn(i32) -> Message,
+) -> Element<'a, Message> {
     let step = |up: bool| {
         button(container(arrow(up, enabled)).center(Length::Fill))
             .padding(0)
             .width(15)
             .height(FIELD / 2.0 - 1.0)
             .style(look::flat(false))
-            .on_press_maybe(enabled.then_some(Message::SpinStep(id, if up { 1 } else { -1 })))
+            .on_press_maybe(enabled.then(|| step(if up { 1 } else { -1 })))
     };
-    // the arrows lie inside the box, at its right edge
-    let typed = edit(&shown, width, enabled, move |typed| {
-        Message::SpinTyped(id, typed)
-    });
     stack![
         typed,
         container(column![step(true), step(false)])
@@ -362,7 +373,7 @@ pub fn slide<'a>(
 pub fn group<'a>(title: &'a str, inside: Column<'a, Message>) -> Element<'a, Message> {
     container(
         column![
-            container(words(title)).center_y(22),
+            container(words(title)).center_y(25),
             inside.spacing(4).width(Length::Fill)
         ]
         .width(Length::Fill),

@@ -1,5 +1,5 @@
 //! The Print window: the printer, the controls, and the sheet preview drawn like a technical
-//! drawing.
+//! drawing, which can be magnified and pushed about. It follows PDF Touch+'s Print window.
 
 use iced::widget::canvas::{self, Canvas, Frame, Path};
 use iced::widget::{Space, column, container, row, scrollable, stack, text};
@@ -7,35 +7,44 @@ use iced::{
     Alignment, Color, Element, Length, Padding, Point, Rectangle, Renderer, Size, Theme, mouse,
 };
 
+use crate::printjob::ScaleChoice;
+use crate::sheetview::PREVIEW;
 use crate::widgets::{
-    FIELD, check, choice, combo, edit, group, icon_button, modal, push, spin, weak, words,
+    FIELD, check, choice, combo, edit, group, icon_button, modal, push, spin, weak, with_arrows,
+    words,
 };
-use crate::window::{Area, MainWindow, Message, SpinId};
+use crate::window::{Area, MainWindow, Message, PrintNumber, SpinId};
 use crate::{icons, look};
 
 /// The width of the whole Print window.
-const WIDTH: f32 = 800.0;
+const WIDTH: f32 = 820.0;
 /// The width of the Preview group.
-const PREVIEW_GROUP: f32 = 300.0;
-/// The size of the sheet preview, as `desk` lays the paper out in it.
-const AREA: Size = Size::new(280.0, 350.0);
+const PREVIEW_GROUP: f32 = 326.0;
+/// The size of the sheet preview, as `sheetview` lays the paper out in it.
+const AREA: Size = Size::new(PREVIEW.0, PREVIEW.1);
 /// What the window needs above and below the scrolled part: title, printer, buttons, gaps.
-const FIXED: f32 = 184.0;
+const FIXED: f32 = 206.0;
 /// The width of the labels before the boxes.
-const LABEL: f32 = 90.0;
+const LABEL: f32 = 104.0;
+/// The width of the column at the right edge, where the second things of the lines stand.
+const RIGHT: f32 = 132.0;
+/// The width of a number's box.
+const NUMBER: f32 = 76.0;
 /// How far the dimension lines stand from the paper.
-const OFFSET: f32 = 15.0;
+const OFFSET: f32 = 20.0;
+/// A press that moves less than this is a click.
+const CLICK: f32 = 4.0;
 
 /// Draws it.
 pub fn view(window: &MainWindow) -> Element<'_, Message> {
-    let left = column![range(window), handling(window), picture_group(window)].spacing(6);
+    let left = column![range(window), handling(window), what(window)].spacing(6);
     let middle = row![
         scrolled(window, left, Length::Fill),
         scrolled(window, preview(window), Length::Fixed(PREVIEW_GROUP)),
     ]
     .spacing(8);
     let page = column![
-        text("Print").size(15).font(look::BOLD),
+        text("Print Preview").size(15).font(look::BOLD),
         printer(window),
         middle,
         buttons(window),
@@ -100,7 +109,7 @@ fn printer(window: &MainWindow) -> Element<'_, Message> {
             Message::PrinterProperties,
         ));
     let shown = |label, what| {
-        row![words(label).width(50), value(what)]
+        row![words(label).width(56), value(what)]
             .spacing(6)
             .width(Length::Fill)
     };
@@ -129,19 +138,35 @@ fn range(window: &MainWindow) -> Element<'_, Message> {
     if window.print_current_enabled {
         inside = inside.push(which(window, &window.print_current_label, 2));
     }
+    let last = line()
+        .push(words("to:"))
+        .push(spin(window, SpinId::PrintLast, NUMBER, true));
     inside = inside.push(
         line()
-            .push(which(window, "Scans from:", 3))
-            .push(spin(window, SpinId::PrintFirst, 90.0, true))
-            .push(words("to:"))
-            .push(spin(window, SpinId::PrintLast, 90.0, true)),
+            .push(container(which(window, "Scans from:", 3)).width(LABEL))
+            .push(spin(window, SpinId::PrintFirst, NUMBER, true))
+            .push(Space::new().width(Length::Fill))
+            .push(container(last).width(RIGHT)),
     );
-    inside = inside.push(check(
+    let subsets = ["All scans in range", "Odd scans only", "Even scans only"].map(str::to_owned);
+    let reverse = check(
         "Reverse order",
         window.print_reverse,
         true,
         Message::PrintReverse,
-    ));
+    );
+    inside = inside.push(
+        line()
+            .push(name("Subset:"))
+            .push(combo(
+                &subsets,
+                window.subset_index,
+                Length::Fill,
+                true,
+                Message::PrintSubset,
+            ))
+            .push(container(reverse).width(RIGHT)),
+    );
     group("Print Range", inside)
 }
 
@@ -149,30 +174,31 @@ fn range(window: &MainWindow) -> Element<'_, Message> {
 fn handling(window: &MainWindow) -> Element<'_, Message> {
     let copies = line()
         .push(name("Copies:"))
-        .push(spin(window, SpinId::PrintCopies, 90.0, true))
-        .push(check(
-            "Collate",
-            window.print_collate,
-            window.print_copies > 1,
-            Message::PrintCollate,
-        ));
-    let mut scaling = line().push(name("Page Scaling:")).push(combo(
+        .push(spin(window, SpinId::PrintCopies, NUMBER, true))
+        .push(Space::new().width(Length::Fill))
+        .push(
+            container(check(
+                "Collate",
+                window.print_collate,
+                window.print_copies > 1,
+                Message::PrintCollate,
+            ))
+            .width(RIGHT),
+        );
+    let scaling = line().push(name("Page Scaling:")).push(combo(
         &window.scale_items,
         window.scale_index,
         Length::Fill,
         true,
         Message::PrintScale,
     ));
-    if window.scale_index + 1 == window.scale_items.len() {
-        scaling = scaling.push(
-            row![
-                edit(&window.print_percent, 60, true, Message::PrintPercent),
-                words("%")
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center),
-        );
-    }
+    let resolution = line().push(name("Resolution:")).push(combo(
+        &window.resolution_items,
+        window.resolution_index,
+        Length::Fill,
+        window.resolution_enabled,
+        Message::PrintResolution,
+    ));
     let arrange = line().push(name("Page Arrange:")).push(combo(
         &window.arrange_items,
         window.arrange_index,
@@ -187,51 +213,73 @@ fn handling(window: &MainWindow) -> Element<'_, Message> {
         true,
         Message::PrintRotate,
     ));
-    let auto = row![
-        check(
-            "Auto-Rotate",
-            window.print_auto_rotate,
-            true,
-            Message::PrintAutoRotate
-        ),
-        check(
-            "Auto-Center",
-            window.print_auto_center,
-            true,
-            Message::PrintAutoCenter
-        ),
-    ]
-    .spacing(12)
-    .height(FIELD)
-    .align_y(Alignment::Center);
-    group(
-        "Print Handling",
-        column![copies, scaling, arrange, rotate, auto, position(window)],
-    )
+    let turn = check(
+        "Auto-Rotate",
+        window.print_auto_rotate,
+        true,
+        Message::PrintAutoRotate,
+    );
+    let centre = check(
+        "Auto-Center",
+        window.print_auto_center,
+        true,
+        Message::PrintAutoCenter,
+    );
+    let auto = line()
+        .height(FIELD)
+        .push(turn)
+        .push(Space::new().width(Length::Fill))
+        .push(container(centre).width(RIGHT));
+    let mut inside = column![copies, scaling];
+    // the named ways come before the percentages
+    if window.scale_index >= ScaleChoice::NAMED {
+        inside = inside.push(
+            line()
+                .push(name("Percentage:"))
+                .push(number(PrintNumber::Percent, &window.print_percent, true))
+                .push(words("%")),
+        );
+    }
+    let inside = inside
+        .push(resolution)
+        .push(arrange)
+        .push(rotate)
+        .push(auto)
+        .push(position(window));
+    group("Print Handling", inside)
 }
 
-/// The Position line: only without Auto-Center.
+/// A number with decimals and its two small arrows.
+fn number(which: PrintNumber, value: &str, enabled: bool) -> Element<'_, Message> {
+    let typed = move |text| match which {
+        PrintNumber::Percent => Message::PrintPercent(text),
+        PrintNumber::X => Message::PrintX(text),
+        PrintNumber::Y => Message::PrintY(text),
+    };
+    with_arrows(edit(value, NUMBER, enabled, typed), NUMBER, enabled, |by| {
+        Message::PrintNudge(which, by)
+    })
+}
+
+/// The Position line: only for a scan that is not centred and alone on its sheet.
 fn position(window: &MainWindow) -> Element<'_, Message> {
-    let free = !window.print_auto_center;
+    let free = window.print_free();
     let ink = if free { look::INK } else { look::DISABLED };
-    line()
-        .push(words("Position:   X:").color(ink))
-        .push(edit(&window.print_pos_x, 70, free, Message::PrintX))
+    let y = line()
         .push(words("Y:").color(ink))
-        .push(edit(&window.print_pos_y, 70, free, Message::PrintY))
-        .push(words("mm"))
+        .push(number(PrintNumber::Y, &window.print_pos_y, free))
+        .push(words("mm").color(ink));
+    line()
+        .push(words("Position X:").color(ink).width(LABEL))
+        .push(number(PrintNumber::X, &window.print_pos_x, free))
+        .push(words("mm").color(ink))
+        .push(Space::new().width(Length::Fill))
+        .push(container(y).width(RIGHT))
         .into()
 }
 
-/// The Image group.
-fn picture_group(window: &MainWindow) -> Element<'_, Message> {
-    let resolution = line().push(name("Resolution:")).push(combo(
-        &window.resolution_items,
-        window.resolution_index,
-        Length::Fill,
-        window.resolution_enabled,
-        Message::PrintResolution,
-    ));
+/// The Print What line, under the boxes.
+fn what(window: &MainWindow) -> Element<'_, Message> {
     let what = ["Scans and rulers".to_owned(), "Scans only".to_owned()];
     let what = line().push(name("Print What:")).push(combo(
         &what,
@@ -240,7 +288,8 @@ fn picture_group(window: &MainWindow) -> Element<'_, Message> {
         true,
         Message::PrintWhat,
     ));
-    group("Image", column![resolution, what])
+    // it keeps to the inner edges of the boxes above
+    container(what).padding([0, 8]).into()
 }
 
 /// The Preview group.
@@ -260,20 +309,47 @@ fn preview(window: &MainWindow) -> Element<'_, Message> {
             weak("Units: mm")
         ],
     ];
+    let names: Vec<String> = window
+        .sheet_view
+        .percents()
+        .into_iter()
+        .map(|percent| match percent {
+            100 => "Fit Page".to_owned(),
+            other => format!("{other}%"),
+        })
+        .collect();
+    inside = inside.push(line().push(words("Zoom:")).push(combo(
+        &names,
+        window.sheet_view.chosen(),
+        Length::Fill,
+        true,
+        Message::SheetZoom,
+    )));
     // its line is always there, so that the window does not change its height
-    let hint = if !window.print_auto_center && !window.preview_items.is_empty() {
-        "Drag the scan in the preview to place it."
+    inside = inside.push(if !window.print_error.is_empty() {
+        words(window.print_error.as_str()).color(look::TROUBLE)
+    } else if !window.print_ok_enabled {
+        words("No scans to print in this selection").color(look::TROUBLE)
+    } else if window.print_free() && !window.sheet_view.magnified() {
+        weak("Drag the scan in the preview to place it.")
     } else {
-        " "
-    };
-    inside = inside.push(weak(hint));
+        weak(" ")
+    });
     group("Preview", inside)
 }
 
-/// The scans, in a layer of their own that is as big as the paper: what reaches past the sheet
-/// is cut off. (A canvas cannot clip pictures by itself.)
+/// The part of the paper that is seen: all of it, unless it is magnified.
+fn seen(window: &MainWindow) -> Rectangle {
+    Grid::new(window.scale_factor)
+        .rect(window.paper)
+        .intersection(&Rectangle::with_size(AREA))
+        .unwrap_or(Rectangle::with_size(Size::ZERO))
+}
+
+/// The scans, in a layer of their own that is as big as the paper seen: what reaches past the
+/// sheet is cut off. (A canvas cannot clip pictures by itself.)
 fn scans(window: &MainWindow) -> Element<'_, Message> {
-    let paper = Grid::new(window.scale_factor).rect(window.paper);
+    let paper = seen(window);
     let pictures = Canvas::new(Sheet {
         window,
         part: Part::Scans,
@@ -418,10 +494,21 @@ fn outline(frame: &mut Frame, r: Rectangle, thin: f32, color: Color, clip: Recta
     }
 }
 
-/// A thin dotted line around `r`: two pixels on, two off.
-fn dotted(frame: &mut Frame, r: Rectangle, grid: Grid, color: Color) {
+/// A thin dotted line around `r`: two pixels on, two off; cut to `clip`.
+fn dotted(frame: &mut Frame, r: Rectangle, grid: Grid, color: Color, clip: Rectangle) {
     let thin = grid.thin();
     let dash = 2.0 * thin;
+    let fill = |frame: &mut Frame, x: f32, y: f32, width: f32, height: f32, color: Color| {
+        let part = Rectangle {
+            x,
+            y,
+            width,
+            height,
+        };
+        if let Some(part) = part.intersection(&clip) {
+            fill(frame, part.x, part.y, part.width, part.height, color);
+        }
+    };
     let mut x = 0.0;
     while x < r.width {
         let long = dash.min(r.width - x);
@@ -453,14 +540,13 @@ fn head(frame: &mut Frame, tip: Point, from: (f32, f32)) {
 
 /// Words centred on `at`, on a patch of the ground `wide` px wide.
 fn tag(frame: &mut Frame, grid: Grid, what: &str, at: Point, ground: Color, ink: Color) {
-    // the letters are about 6.5 px wide
-    let wide = what.chars().count() as f32 * 6.5 + 4.0;
+    let wide = what.chars().count() as f32 * look::LETTER + 4.0;
     fill(
         frame,
         grid.snap(at.x - wide / 2.0),
-        grid.snap(at.y - 8.0),
+        grid.snap(at.y - 9.0),
         grid.snap(wide),
-        16.0,
+        18.0,
         ground,
     );
     frame.fill_text(canvas::Text {
@@ -483,6 +569,15 @@ impl Sheet<'_> {
     fn draw_paper(&self, frame: &mut Frame, grid: Grid) {
         let paper = grid.rect(self.window.paper);
         if paper.width <= 0.0 || paper.height <= 0.0 {
+            return;
+        }
+        let area = Rectangle::with_size(AREA);
+        let edge = Color::from_rgb8(0xd6, 0xd6, 0xd6);
+        outline(frame, area, grid.thin(), edge, area);
+        if self.window.sheet_view.magnified() {
+            // the measurements and the shadow belong to the whole sheet
+            let part = seen(self.window);
+            fill(frame, part.x, part.y, part.width, part.height, Color::WHITE);
             return;
         }
         // a soft shadow: faint sheets on top of each other, each one wider
@@ -551,8 +646,8 @@ impl Sheet<'_> {
     }
 
     fn draw_scans(&self, frame: &mut Frame, grid: Grid) {
-        // this layer starts at the paper's corner
-        let paper = grid.rect(self.window.paper);
+        // this layer starts at the corner of the paper seen
+        let paper = seen(self.window);
         let back = iced::Vector::new(paper.x, paper.y);
         for item in &self.window.preview_items {
             frame.draw_image(placed(grid, item) - back, &item.picture);
@@ -561,26 +656,22 @@ impl Sheet<'_> {
 
     fn draw_over(&self, frame: &mut Frame, grid: Grid) {
         let paper = grid.rect(self.window.paper);
+        let part = seen(self.window);
         let thin = grid.thin();
         for item in &self.window.preview_items {
             let edge = Color::from_rgb8(0x96, 0x96, 0x96);
-            outline(frame, placed(grid, item), thin, edge, paper);
+            outline(frame, placed(grid, item), thin, edge, part);
         }
         dotted(
             frame,
             grid.rect(self.window.printable),
             grid,
             Color::from_rgb8(0x9c, 0x9c, 0x9c),
+            part,
         );
-        outline(
-            frame,
-            paper,
-            thin,
-            Color::from_rgb8(0x76, 0x76, 0x76),
-            paper,
-        );
+        outline(frame, paper, thin, Color::from_rgb8(0x76, 0x76, 0x76), part);
         if self.nothing() {
-            let centre = Point::new(paper.x + paper.width / 2.0, paper.y + paper.height / 2.0);
+            let centre = part.center();
             tag(
                 frame,
                 grid,
@@ -592,12 +683,20 @@ impl Sheet<'_> {
         }
     }
 
-    /// Whether a scan can be dragged now.
+    /// Whether a drag moves something now: the magnified sheet, or the scan on it.
     fn movable(&self) -> bool {
-        self.part == Part::Over
-            && !self.window.print_auto_center
-            && !self.window.preview_items.is_empty()
+        self.window.sheet_view.magnified()
+            || (self.window.print_free() && !self.window.preview_items.is_empty())
     }
+}
+
+/// The left button is held, having gone down on the sheet.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+    /// Where it went down.
+    from: Point,
+    /// It has moved too far to be a click.
+    moved: bool,
 }
 
 /// Where a scan is drawn.
@@ -611,12 +710,11 @@ fn placed(grid: Grid, item: &crate::window::PreviewItem) -> Rectangle {
 }
 
 impl canvas::Program<Message> for Sheet<'_> {
-    /// The left button is held, having gone down on the sheet.
-    type State = bool;
+    type State = Option<Held>;
 
     fn update(
         &self,
-        held: &mut bool,
+        held: &mut Option<Held>,
         event: &iced::Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
@@ -630,20 +728,34 @@ impl canvas::Program<Message> for Sheet<'_> {
             .position()
             .map(|p| Point::new(p.x - bounds.x, p.y - bounds.y));
         match event {
-            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                if self.movable() =>
-            {
-                let at = cursor.position_in(bounds)?;
-                *held = true;
-                Some(canvas::Action::publish(Message::SheetPressed(at.x, at.y)).and_capture())
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let from = cursor.position_in(bounds)?;
+                *held = Some(Held { from, moved: false });
+                Some(canvas::Action::publish(Message::SheetPressed(from.x, from.y)).and_capture())
             }
-            iced::Event::Mouse(mouse::Event::CursorMoved { .. }) if *held => {
+            iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let held = held.as_mut()?;
                 let at = at?;
-                Some(canvas::Action::publish(Message::SheetMoved(at.x, at.y)).and_capture())
+                held.moved |= at.distance(held.from) >= CLICK;
+                (held.moved && self.movable())
+                    .then(|| canvas::Action::publish(Message::SheetMoved(at.x, at.y)).and_capture())
             }
-            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if *held => {
-                *held = false;
-                Some(canvas::Action::publish(Message::SheetReleased))
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let Held { from, moved } = held.take()?;
+                Some(canvas::Action::publish(if moved {
+                    Message::SheetReleased
+                } else {
+                    Message::SheetClicked(from.x, from.y)
+                }))
+            }
+            iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                cursor.position_in(bounds)?;
+                let notches = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => *y,
+                    mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
+                };
+                // not to the scrolled part around the preview
+                Some(canvas::Action::publish(Message::SheetWheel(notches)).and_capture())
             }
             _ => None,
         }
@@ -651,7 +763,7 @@ impl canvas::Program<Message> for Sheet<'_> {
 
     fn draw(
         &self,
-        _held: &bool,
+        _held: &Option<Held>,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
@@ -669,22 +781,18 @@ impl canvas::Program<Message> for Sheet<'_> {
 
     fn mouse_interaction(
         &self,
-        held: &bool,
+        held: &Option<Held>,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        if *held {
-            return mouse::Interaction::Grabbing;
-        }
-        let paper = self.window.paper;
-        let over = cursor.position_in(bounds).is_some_and(|p| {
-            (paper.x..=paper.x + paper.w).contains(&p.x)
-                && (paper.y..=paper.y + paper.h).contains(&p.y)
-        });
-        if over && self.movable() {
+        if held.is_some_and(|held| held.moved) && self.movable() {
+            mouse::Interaction::Grabbing
+        } else if self.part != Part::Over || !cursor.is_over(bounds) {
+            mouse::Interaction::None
+        } else if self.movable() {
             mouse::Interaction::Grab
         } else {
-            mouse::Interaction::None
+            mouse::Interaction::ZoomIn
         }
     }
 }
@@ -694,7 +802,7 @@ mod tests {
     use super::*;
     use crate::action::Action;
     use crate::app::App;
-    use crate::headless::{app, shoot, tell};
+    use crate::headless::{app, mouse_does, shoot, tell};
 
     /// The Print window over `scans` cards. Asks Windows for the printers; prints nothing.
     fn opened(scans: usize) -> App {
@@ -708,6 +816,64 @@ mod tests {
 
     fn picture(app: &mut App, name: &str) {
         shoot(app, name);
+    }
+
+    #[test]
+    fn the_preview_answers_the_mouse() {
+        let mut app = opened(1);
+        if !app.window.print_visible {
+            return; // no printer on this computer
+        }
+        let left = mouse::Button::Left;
+        let down = mouse::Event::ButtonPressed(left);
+        let up = mouse::Event::ButtonReleased(left);
+        let to = |x: f32, y: f32| {
+            let position = Point::new(x, y);
+            (position, mouse::Event::CursorMoved { position })
+        };
+        let turn = |y: f32| mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y },
+        };
+        let (from, over) = (Point::new(880.0, 400.0), Point::new(850.0, 360.0));
+        let whole = app.window.paper;
+
+        mouse_does(&mut app, &[(from, down), (from, up)]);
+        assert!(app.window.sheet_view.magnified(), "a click magnifies");
+        let before = app.window.paper;
+        mouse_does(&mut app, &[(from, down), to(over.x, over.y), (over, up)]);
+        let now = app.window.paper;
+        assert!((now.x - before.x + 30.0).abs() < 0.1 && (now.y - before.y + 40.0).abs() < 0.1);
+        mouse_does(&mut app, &[(from, down), (from, up)]);
+        assert_eq!(app.window.paper, whole, "a second click goes back");
+
+        mouse_does(&mut app, &[(from, turn(1.0))]);
+        assert!(app.window.paper.w > whole.w * 1.1, "the wheel magnifies");
+        mouse_does(&mut app, &[(from, turn(-3.0))]);
+        assert_eq!(app.window.paper, whole);
+
+        let half = scale_of("50%", &app.window.scale_items);
+        // not centred: a drag places the scan, and does not magnify
+        tell(
+            &mut app,
+            [Message::PrintScale(half), Message::PrintAutoCenter(false)],
+        );
+        let item = app
+            .window
+            .preview_items
+            .first()
+            .map(|item| (item.x, item.y));
+        let (x, y) = item.expect("a scan on the sheet");
+        // the preview stands at (737, 210) in the window
+        let from = Point::new(737.0 + x + 20.0, 210.0 + y + 20.0);
+        let over = Point::new(from.x + 30.0, from.y + 30.0);
+        mouse_does(&mut app, &[(from, down), to(over.x, over.y), (over, up)]);
+        assert!(!app.window.sheet_view.magnified());
+        assert_ne!(app.window.print_pos_x, "0.0");
+        assert_ne!(app.window.print_pos_y, "0.0");
+    }
+
+    fn scale_of(label: &str, items: &[String]) -> usize {
+        items.iter().position(|item| item == label).expect("a line")
     }
 
     #[test]
@@ -747,6 +913,34 @@ mod tests {
             ],
         );
         picture(&mut app, "print_custom_range");
+        let percent = app.window.scale_index;
+        tell(
+            &mut app,
+            [
+                Message::PrintScale(1),
+                Message::PrintAutoCenter(true),
+                Message::SheetClicked(150.0, 120.0),
+            ],
+        );
+        assert!(app.window.sheet_view.magnified());
+        picture(&mut app, "print_magnified");
+        let before = app.window.paper;
+        tell(
+            &mut app,
+            [
+                Message::SheetPressed(150.0, 150.0),
+                Message::SheetMoved(120.0, 110.0),
+                Message::SheetMoved(100.0, 100.0),
+                Message::SheetReleased,
+            ],
+        );
+        let pushed = (app.window.paper.x - before.x, app.window.paper.y - before.y);
+        assert!((pushed.0 + 50.0).abs() < 0.01 && (pushed.1 + 50.0).abs() < 0.01);
+        tell(
+            &mut app,
+            [Message::SheetZoom(0), Message::PrintScale(percent)],
+        );
+        assert_eq!(app.window.paper, paper);
         (app.window.width, app.window.height) = (900.0, 560.0);
         picture(&mut app, "print_small");
         (app.window.width, app.window.height) = (1300.0, 820.0);

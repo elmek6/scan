@@ -632,7 +632,14 @@ fn rulers(frame: &mut Frame, window: &MainWindow, size: Size) {
             fill(frame, x, BAND - long, 1.0, long, look::WEAK);
             if labelled(mm) {
                 let at = Point::new(x + 2.0, 0.0);
-                write(frame, (mm / 10).to_string(), at, 9.0, look::INK, false);
+                write(
+                    frame,
+                    (mm / 10).to_string(),
+                    at,
+                    look::SMALL,
+                    look::INK,
+                    false,
+                );
             }
         }
     });
@@ -653,15 +660,22 @@ fn rulers(frame: &mut Frame, window: &MainWindow, size: Size) {
             fill(frame, BAND - long, y, long, 1.0, look::WEAK);
             // the first number has no room above its mark
             if labelled(mm) {
-                let at = Point::new(2.0, (y - 11.0).max(BAND));
-                write(frame, (mm / 10).to_string(), at, 9.0, look::INK, false);
+                let at = Point::new(2.0, (y - 16.0).max(BAND));
+                write(
+                    frame,
+                    (mm / 10).to_string(),
+                    at,
+                    look::SMALL,
+                    look::INK,
+                    false,
+                );
             }
         }
     });
 
     fill(frame, 0.0, 0.0, BAND, BAND, look::WINDOW);
     let middle = Point::new(BAND / 2.0, BAND / 2.0);
-    write(frame, "cm".to_owned(), middle, 9.0, look::INK, true);
+    write(frame, "cm".to_owned(), middle, look::SMALL, look::INK, true);
 }
 
 #[cfg(test)]

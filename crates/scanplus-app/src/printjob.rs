@@ -4,7 +4,9 @@
 //! the scaling list are taken from PDF Touch+'s `printjob.rs`; [`crate::winprint`] is the
 //! Windows half.
 
-use scanplus_print::{PrintOptions, RangeMode, Scaling, Sheet, layout, select_pages, size_points};
+use scanplus_print::{
+    PrintOptions, RangeMode, Scaling, Sheet, Subset, layout, select_pages, size_points,
+};
 use scanplus_raster::Picture;
 use scanplus_settings::PrintSetting;
 
@@ -169,6 +171,9 @@ pub const PERCENTS: [f64; 15] = [
 ];
 
 impl ScaleChoice {
+    /// How many lines of the list come before the percentages.
+    pub const NAMED: usize = 3;
+
     /// Every line of the list, in order.
     #[must_use]
     pub fn all() -> Vec<Self> {
@@ -328,6 +333,8 @@ pub struct PrintForm {
     pub first: usize,
     /// Last scan of the range.
     pub last: usize,
+    /// All, odd or even scans of the range.
+    pub subset: Subset,
     /// Last scan first.
     pub reverse: bool,
     /// Copies.
@@ -366,6 +373,7 @@ impl PrintForm {
             },
             first: 1,
             last: count.max(1),
+            subset: Subset::All,
             reverse: false,
             copies: 1,
             collate: true,
@@ -394,6 +402,7 @@ impl PrintForm {
             range_mode: self.range_mode,
             first: self.first,
             last: self.last,
+            subset: self.subset,
             reverse: self.reverse,
             copies: self.copies.clamp(1, 999),
             collate: self.collate,
@@ -462,6 +471,13 @@ impl PrintForm {
         if let Some(text) = store.text(PrintSetting::What) {
             form.rulers = matches!(text.trim().to_ascii_lowercase().as_str(), "true" | "1");
         }
+        if let Some(text) = store.text(PrintSetting::Subset) {
+            form.subset = match text.trim().to_ascii_uppercase().as_str() {
+                "ODD" => Subset::Odd,
+                "EVEN" => Subset::Even,
+                _ => Subset::All,
+            };
+        }
         form.reverse = store.flag(PrintSetting::Reverse, form.reverse);
         form.collate = store.flag(PrintSetting::Collate, form.collate);
         form.auto_rotate = store.flag(PrintSetting::AutoRotate, form.auto_rotate);
@@ -489,6 +505,12 @@ impl PrintForm {
         store.put_text(PrintSetting::PositionX, &format!("{}", self.position_mm.0));
         store.put_text(PrintSetting::PositionY, &format!("{}", self.position_mm.1));
         store.put_text(PrintSetting::PageScaling, &self.scale.stored());
+        let subset = match self.subset {
+            Subset::All => "ALL",
+            Subset::Odd => "ODD",
+            Subset::Even => "EVEN",
+        };
+        store.put_text(PrintSetting::Subset, subset);
         store.put_flag(PrintSetting::Reverse, self.reverse);
         store.put_flag(PrintSetting::Collate, self.collate);
         store.put_flag(PrintSetting::AutoRotate, self.auto_rotate);
@@ -586,6 +608,7 @@ mod tests {
         form.rotate = 90;
         form.scale = ScaleChoice::Percent(66.67);
         form.rulers = false;
+        form.subset = Subset::Even;
         form.auto_center = false;
         form.position_mm = (12.5, 30.0);
         form.keep(&mut store);

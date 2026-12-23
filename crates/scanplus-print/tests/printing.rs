@@ -276,3 +276,21 @@ fn test_invalid_layout_inputs_return_errors() {
         .is_empty()
     );
 }
+
+#[test]
+fn odd_and_even_scans_go_by_their_number_in_the_list() {
+    let chosen = |subset, reverse| {
+        let options = PrintOptions {
+            range_mode: RangeMode::Range,
+            first: 2,
+            last: 5,
+            subset,
+            reverse,
+            ..PrintOptions::default()
+        };
+        select_pages(6, None, &[], options)
+    };
+    assert_eq!(chosen(scanplus_print::Subset::All, false), [1, 2, 3, 4]);
+    assert_eq!(chosen(scanplus_print::Subset::Odd, false), [2, 4]);
+    assert_eq!(chosen(scanplus_print::Subset::Even, true), [3, 1]);
+}

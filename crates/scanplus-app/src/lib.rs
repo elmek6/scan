@@ -36,6 +36,7 @@ pub mod scan;
 mod scanjob;
 pub mod sections;
 pub mod session;
+pub mod sheetview;
 mod sideview;
 pub mod store;
 mod sysclip;

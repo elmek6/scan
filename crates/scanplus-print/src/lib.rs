@@ -23,6 +23,18 @@ pub enum RangeMode {
     Range,
 }
 
+/// Which of the selected scans to keep, by their number in the list.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Subset {
+    /// All of them.
+    #[default]
+    All,
+    /// The odd-numbered ones.
+    Odd,
+    /// The even-numbered ones.
+    Even,
+}
+
 /// How scans are scaled to fit the paper or their cells.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum Scaling {
@@ -46,6 +58,8 @@ pub struct PrintOptions {
     pub first: usize,
     /// Last one-based scan when [`RangeMode::Range`] is selected.
     pub last: usize,
+    /// Which of the selected scans to keep.
+    pub subset: Subset,
     /// Reverse the selected scan order.
     pub reverse: bool,
     /// Number of copies.
@@ -74,6 +88,7 @@ impl Default for PrintOptions {
             range_mode: RangeMode::All,
             first: 1,
             last: 1,
+            subset: Subset::All,
             reverse: false,
             copies: 1,
             collate: true,
@@ -172,6 +187,11 @@ pub fn select_pages(
         }
         _ => (0..count).collect(),
     };
+    match options.subset {
+        Subset::All => {}
+        Subset::Odd => pages.retain(|page| page % 2 == 0),
+        Subset::Even => pages.retain(|page| page % 2 == 1),
+    }
     if options.reverse {
         pages.reverse();
     }

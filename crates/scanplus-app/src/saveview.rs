@@ -18,15 +18,15 @@ const SAVE_WIDTH: f32 = 640.0;
 /// The titles of the tabs, in the order of `save_tab`.
 const TABS: [&str; 4] = ["PDF", "JPEG", "TIFF", "PNG"];
 /// The height of the tabs' titles.
-const TAB_TITLE: f32 = 24.0;
+const TAB_TITLE: f32 = 28.0;
 /// The height of a tab's page.
-const TAB_PAGE: f32 = 106.0;
+const TAB_PAGE: f32 = 116.0;
 /// The height of a line in the list of files.
-const FILE_LINE: f32 = 18.0;
+const FILE_LINE: f32 = 21.0;
 /// The width of the labels on the Save page.
-const SAVE_LABEL: f32 = 64.0;
+const SAVE_LABEL: f32 = 75.0;
 /// The width of the labels in Settings.
-const SETTINGS_LABEL: f32 = 110.0;
+const SETTINGS_LABEL: f32 = 130.0;
 
 /// Draws the Save page over the whole area it is given; it scrolls when the area is too low.
 pub fn save_page(window: &MainWindow) -> Element<'_, Message> {
@@ -162,7 +162,7 @@ fn tiff_page(window: &MainWindow) -> Element<'_, Message> {
         ui::combo(
             &window.tiff_items,
             window.save_tiff_index,
-            120,
+            140,
             true,
             Message::SaveTiff
         ),
@@ -291,7 +291,7 @@ pub fn settings(window: &MainWindow) -> Element<'_, Message> {
             row![ui::combo(
                 &window.tiff_items,
                 window.settings_tiff,
-                120,
+                140,
                 true,
                 Message::SettingsTiff
             )]
@@ -321,7 +321,7 @@ pub fn settings(window: &MainWindow) -> Element<'_, Message> {
     ]
     .spacing(6)
     .padding(14);
-    ui::modal(window, 470.0, inside)
+    ui::modal(window, 540.0, inside)
 }
 
 /// A line of Settings: its label, then its boxes.
@@ -361,7 +361,7 @@ pub fn number(window: &MainWindow) -> Element<'_, Message> {
     ]
     .spacing(8)
     .padding(12);
-    ui::modal(window, 360.0, inside)
+    ui::modal(window, 400.0, inside)
 }
 
 #[cfg(test)]

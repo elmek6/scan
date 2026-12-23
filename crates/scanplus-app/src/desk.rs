@@ -51,6 +51,7 @@ use crate::sections::{CropSize, Part};
 use crate::session::{
     BatchKey, CardKey, Change, FilterChange, Oriented, PreviewInfo, Row, ScanKey, Session,
 };
+use crate::sheetview::{self, SheetView};
 use crate::store::Store;
 use crate::sysclip;
 use crate::toolbar;
@@ -2431,10 +2432,8 @@ fn about() {
 
 // ------------------------------------------------------------------ printing
 
-/// The size of the Print window's sheet picture, and the room left around the sheet for its
-/// measurements (ScanIt's own `PREVIEW_SIZE` and `SheetPreview.MARGIN`).
-const PREVIEW: (f64, f64) = (280.0, 350.0);
-const PREVIEW_MARGIN: f64 = 30.0;
+/// The longest side of a picture made for the sheet preview.
+const PREVIEW_MOST: f64 = 2000.0;
 
 /// The Print window's state besides its controls.
 struct PrintState {
@@ -2449,8 +2448,8 @@ struct PrintState {
     devmodes: HashMap<String, DevMode>,
     caps: Caps,
     sheet: usize,
-    /// Pictures made for the sheet preview, by page, size and rulers.
-    previews: HashMap<(usize, u32, u32, bool), Picture>,
+    /// Pictures made for the sheet preview, by page, size, rulers and turn.
+    previews: HashMap<(usize, u32, u32, bool, i32), Handle>,
     /// Where the dragged scan's top-left corner was on the paper when the drag began (pt).
     drag_from: Option<(f64, f64)>,
 }
@@ -2495,6 +2494,40 @@ fn sized(picture: Picture, w: u32, h: u32) -> Picture {
     } else {
         scanplus_raster::resized_lanczos(&picture, w.max(1), h.max(1))
     }
+}
+
+/// `picture` for the sheet preview: made smaller when `w` x `h` is, never bigger.
+fn at_most(picture: Picture, w: u32, h: u32) -> Picture {
+    if w >= picture.width || h >= picture.height {
+        picture
+    } else {
+        sized(picture, w, h)
+    }
+}
+
+/// The paper of `printer`; when the driver does not say, A4, and the window shows why.
+fn paper_of(window: &mut MainWindow, printer: &str, mode: Option<&DevMode>) -> Caps {
+    match winprint::caps(printer, mode) {
+        Ok(caps) => {
+            window.print_error.clear();
+            caps
+        }
+        Err(message) => {
+            window.print_error = message;
+            Caps::A4
+        }
+    }
+}
+
+/// The millimetres a position box says: 0 while it is no number.
+pub fn millimetres(text: &str) -> f64 {
+    text.trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0)
+        .clamp(0.0, 2000.0)
 }
 
 /// File > Print, or a card menu's Print...: the Print window for every listed card (or that
@@ -2556,7 +2589,9 @@ fn open_print(window: &mut MainWindow, state: &SharedState, only: Option<CardKey
             .or_else(|| printers.first().cloned())
             .unwrap_or_default()
     };
-    let caps = winprint::caps(&printer, None).unwrap_or(Caps::A4);
+    let caps = paper_of(window, &printer, None);
+    window.sheet_view = SheetView::default();
+    window.sheet_drag = None;
     let n = pages.len();
     window.printer_items = printers
         .iter()
@@ -2581,6 +2616,7 @@ fn open_print(window: &mut MainWindow, state: &SharedState, only: Option<CardKey
     };
     window.print_first = 1;
     window.print_last = n as i32;
+    window.subset_index = SUBSETS.iter().position(|s| *s == form.subset).unwrap_or(0);
     window.print_reverse = form.reverse;
     window.print_copies = 1;
     window.print_collate = form.collate;
@@ -2632,17 +2668,15 @@ fn open_print(window: &mut MainWindow, state: &SharedState, only: Option<CardKey
     update_print(window, state);
 }
 
+/// The lines of the Subset list.
+const SUBSETS: [scanplus_print::Subset; 3] = [
+    scanplus_print::Subset::All,
+    scanplus_print::Subset::Odd,
+    scanplus_print::Subset::Even,
+];
+
 /// What the Print window's controls hold now.
 fn print_form(window: &MainWindow, ps: &PrintState) -> PrintForm {
-    let mm = |text: &str| {
-        text.trim()
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .unwrap_or(0.0)
-            .clamp(0.0, 2000.0)
-    };
     PrintForm {
         printer: ps
             .printers
@@ -2657,6 +2691,10 @@ fn print_form(window: &MainWindow, ps: &PrintState) -> PrintForm {
         },
         first: window.print_first.max(1) as usize,
         last: window.print_last.max(1) as usize,
+        subset: SUBSETS
+            .get(window.subset_index)
+            .copied()
+            .unwrap_or_default(),
         reverse: window.print_reverse,
         copies: window.print_copies.clamp(1, 999),
         collate: window.print_collate,
@@ -2668,7 +2706,10 @@ fn print_form(window: &MainWindow, ps: &PrintState) -> PrintForm {
         rotate: ROTATIONS.get(window.rotate_index).copied().unwrap_or(0),
         auto_rotate: window.print_auto_rotate,
         auto_center: window.print_auto_center,
-        position_mm: (mm(&window.print_pos_x), mm(&window.print_pos_y)),
+        position_mm: (
+            millimetres(&window.print_pos_x),
+            millimetres(&window.print_pos_y),
+        ),
         resolution: window
             .resolution_index
             .checked_sub(1)
@@ -2676,6 +2717,29 @@ fn print_form(window: &MainWindow, ps: &PrintState) -> PrintForm {
             .unwrap_or(0),
         rulers: window.what_index == 0,
     }
+}
+
+/// Where the paper stands in the preview: pixels per point, then its top left corner.
+fn sheet_place(window: &MainWindow, ps: &PrintState) -> (f64, f64, f64) {
+    let fit = window.sheet_view.fit(ps.caps.paper);
+    (
+        f64::from(fit.scale),
+        f64::from(fit.offset.0),
+        f64::from(fit.offset.1),
+    )
+}
+
+/// The sheet preview is looked at in another way: magnified, pushed.
+pub fn sheet_looked(
+    window: &mut MainWindow,
+    state: &SharedState,
+    change: impl FnOnce(&mut SheetView, (f64, f64)),
+) {
+    let Some(paper) = lock(state).print.as_ref().map(|ps| ps.caps.paper) else {
+        return;
+    };
+    change(&mut window.sheet_view, paper);
+    update_print(window, state);
 }
 
 /// Lays the chosen scans out on the paper and draws the sheet shown (ScanIt's own
@@ -2689,10 +2753,9 @@ pub fn update_print(window: &mut MainWindow, state: &SharedState) {
     let (sheets, chosen) = form.sheets(&ps.pages, ps.current, &ps.ticked, ps.caps.printable);
     ps.sheet = ps.sheet.min(sheets.len().saturating_sub(1));
     let (pw, ph) = ps.caps.paper;
-    let s = ((PREVIEW.0 - 2.0 * PREVIEW_MARGIN) / pw).min((PREVIEW.1 - 2.0 * PREVIEW_MARGIN) / ph);
-    let s = if s.is_finite() && s > 0.0 { s } else { 1.0 };
-    let ox = PREVIEW_MARGIN + (PREVIEW.0 - 2.0 * PREVIEW_MARGIN - pw * s) / 2.0;
-    let oy = PREVIEW_MARGIN + (PREVIEW.1 - 2.0 * PREVIEW_MARGIN - ph * s) / 2.0;
+    // another paper may have other limits
+    window.sheet_view.pan_by((0.0, 0.0), ps.caps.paper);
+    let (s, ox, oy) = sheet_place(window, &ps);
     window.paper = Area {
         x: ox as f32,
         y: oy as f32,
@@ -2719,33 +2782,36 @@ pub fn update_print(window: &mut MainWindow, state: &SharedState) {
             } else {
                 (w, h)
             };
-            let (pw_px, ph_px) = (
-                ((iw * s * sharp).round() as u32).clamp(1, 2000),
-                ((ih * s * sharp).round() as u32).clamp(1, 2000),
-            );
+            let fine = f64::from(sheetview::fitted(ps.caps.paper).scale)
+                * f64::from(window.sheet_view.detail())
+                * sharp;
+            let fine = fine.min(PREVIEW_MOST / iw.max(ih).max(1.0));
+            let side = |points: f64| ((points * fine).round() as u32).max(1);
+            let (pw_px, ph_px) = (side(iw), side(ih));
             let Some(page) = ps.pages.get(pl.page) else {
                 continue;
             };
-            let key = (pl.page, pw_px, ph_px, form.rulers);
+            let key = (pl.page, pw_px, ph_px, form.rulers, pl.rotation);
             if !ps.previews.contains_key(&key)
                 && let Some(picture) = print_picture(window, &st, page.key, form.rulers, true)
             {
                 if ps.previews.len() > 40 {
                     ps.previews.clear();
                 }
-                ps.previews.insert(key, sized(picture, pw_px, ph_px));
+                let small = at_most(picture, pw_px, ph_px);
+                let raster = Raster::of(&small).rotated(pl.rotation);
+                let made = render::handle(raster.width as u32, raster.height as u32, &raster.rgb);
+                ps.previews.insert(key, made);
             }
             let Some(picture) = ps.previews.get(&key) else {
                 continue;
             };
-            let raster = Raster::of(picture).rotated(pl.rotation);
-            let image = render::handle(raster.width as u32, raster.height as u32, &raster.rgb);
             items.push(PreviewItem {
                 x: (ox + x * s) as f32,
                 y: (oy + y * s) as f32,
                 w: (w * s) as f32,
                 h: (h * s) as f32,
-                picture: image,
+                picture: picture.clone(),
             });
         }
     }
@@ -2793,7 +2859,7 @@ pub fn printer_chosen(window: &mut MainWindow, state: &SharedState) {
             .get(window.printer_index)
             .cloned()
             .unwrap_or_default();
-        ps.caps = winprint::caps(&name, ps.devmodes.get(&name)).unwrap_or(Caps::A4);
+        ps.caps = paper_of(window, &name, ps.devmodes.get(&name));
         show_printer_info(window, &name);
     }
     update_print(window, state);
@@ -2821,7 +2887,7 @@ fn show_printer_info(window: &mut MainWindow, printer: &str) {
 }
 
 /// A press at `(px, py)` of the sheet preview: on the first scan of the shown sheet, a drag
-/// of it begins.
+/// of it begins when it can be placed by hand.
 pub fn print_drag_start(window: &mut MainWindow, state: &SharedState, px: f32, py: f32) {
     let mut st = lock(state);
     let Some(ps) = st.print.as_mut() else {
@@ -2829,14 +2895,12 @@ pub fn print_drag_start(window: &mut MainWindow, state: &SharedState, px: f32, p
     };
     let form = print_form(window, ps);
     let (sheets, _) = form.sheets(&ps.pages, ps.current, &ps.ticked, ps.caps.printable);
-    let (pw, ph) = ps.caps.paper;
-    let s = ((PREVIEW.0 - 2.0 * PREVIEW_MARGIN) / pw).min((PREVIEW.1 - 2.0 * PREVIEW_MARGIN) / ph);
-    let ox = PREVIEW_MARGIN + (PREVIEW.0 - 2.0 * PREVIEW_MARGIN - pw * s) / 2.0;
-    let oy = PREVIEW_MARGIN + (PREVIEW.1 - 2.0 * PREVIEW_MARGIN - ph * s) / 2.0;
+    let (s, ox, oy) = sheet_place(window, ps);
     let (px, py) = (f64::from(px), f64::from(py));
     ps.drag_from = sheets
         .get(ps.sheet)
         .and_then(|sh| sh.placements.first())
+        .filter(|_| window.print_free())
         .filter(|pl| {
             let (x, y, w, h) = pl.rect;
             (ox + x * s..=ox + (x + w) * s).contains(&px)
@@ -2856,9 +2920,7 @@ pub fn print_drag(window: &mut MainWindow, state: &SharedState, dx: f32, dy: f32
         let Some((x, y)) = ps.drag_from else {
             return;
         };
-        let (pw, ph) = ps.caps.paper;
-        let s =
-            ((PREVIEW.0 - 2.0 * PREVIEW_MARGIN) / pw).min((PREVIEW.1 - 2.0 * PREVIEW_MARGIN) / ph);
+        let (s, _, _) = sheet_place(window, ps);
         if !(s.is_finite() && s > 0.0 && dx.is_finite() && dy.is_finite()) {
             return;
         }
@@ -2899,17 +2961,18 @@ pub fn printer_properties(window: &mut MainWindow, state: &SharedState) {
             {
                 let mut st = lock(state);
                 if let Some(ps) = st.print.as_mut() {
-                    ps.caps = winprint::caps(&name, Some(&mode)).unwrap_or(Caps::A4);
+                    ps.caps = paper_of(window, &name, Some(&mode));
                     ps.devmodes.insert(name, mode);
                 }
             }
             update_print(window, state);
         }
         Ok(None) => {}
-        Err(message) => say(window, &message),
+        Err(message) => window.print_error = message,
     }
 }
 
+/// First, previous, next or last sheet.
 pub fn sheet_step(window: &mut MainWindow, state: &SharedState, step: i32) {
     {
         let mut st = lock(state);
@@ -2974,6 +3037,7 @@ pub fn print_done(window: &mut MainWindow, state: &SharedState, ok: bool) {
         last: None,
     };
     PRINT_RUN.with(|cell| *cell.borrow_mut() = Some(run));
+    window.printing = true;
     window.progress_visible = true;
     window.progress_fraction = 0.0;
     later::post(print_step);
@@ -3058,8 +3122,8 @@ fn print_step(window: &mut MainWindow, state: &SharedState) {
     later::after(Duration::from_millis(15), print_step);
 }
 
-/// Escape while printing: what was sent stays sent, the rest is thrown away.
-fn print_cancel(window: &mut MainWindow) {
+/// Cancel or Escape while printing: what was sent stays sent, the rest is thrown away.
+pub fn print_cancel(window: &mut MainWindow) {
     let Some(run) = PRINT_RUN.with(|cell| cell.borrow_mut().take()) else {
         return;
     };
@@ -3069,8 +3133,9 @@ fn print_cancel(window: &mut MainWindow) {
     say(window, &format!("Printing stopped after {done} sheet(s)."));
 }
 
-/// The progress bar goes.
+/// The progress window goes.
 fn print_ended(window: &mut MainWindow) {
+    window.printing = false;
     window.progress_visible = false;
 }
 

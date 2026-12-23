@@ -139,6 +139,8 @@ fn run_case(fields: &[&str]) -> io::Result<String> {
         position,
         copies: parse(fields[19], "copies")?,
         collate: parse(fields[20], "collate flag")?,
+        // ScanIt has no odd / even choice
+        ..PrintOptions::default()
     };
     let dpi: f64 = parse(fields[21], "device resolution")?;
     let source_dpi: f64 = parse(fields[22], "source resolution")?;

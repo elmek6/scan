@@ -3,7 +3,7 @@
 //! All sizes are logical pixels of the view.
 
 /// The width of a coordinate ruler's band.
-pub const BAND: f32 = 18.0;
+pub const BAND: f32 = 22.0;
 /// The most the picture is enlarged over "fit to the view".
 const MOST: f32 = 64.0;
 /// The thickness of the scroll bars of a picture bigger than the room.

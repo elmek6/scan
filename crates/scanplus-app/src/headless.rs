@@ -50,6 +50,28 @@ pub fn shoot_scaled(app: &mut App, name: &str, scale: f32) -> PathBuf {
     path
 }
 
+/// Gives the window these mouse events one after the other, each with the mouse at its place,
+/// and does what the widgets answer: no real mouse is touched.
+pub fn mouse_does(app: &mut App, steps: &[(iced::Point, mouse::Event)]) {
+    let size = Size::new(app.window.width, app.window.height);
+    let tiny = iced_tiny_skia::Renderer::new(look::FONT, Pixels(look::TEXT));
+    let mut renderer: iced::Renderer = iced_renderer::fallback::Renderer::Secondary(tiny);
+    let mut cache = Cache::new();
+    for (at, event) in steps {
+        let mut told = Vec::new();
+        let mut interface = UserInterface::build(app.view(), size, cache, &mut renderer);
+        let _ = interface.update(
+            &[iced::Event::Mouse(*event)],
+            mouse::Cursor::Available(*at),
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut told,
+        );
+        cache = interface.into_cache();
+        tell(app, told);
+    }
+}
+
 fn draw(
     view: Element<'_, Message>,
     size: Size,

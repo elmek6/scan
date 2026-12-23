@@ -9,13 +9,15 @@ use crate::cropbox::{self, CropDrag};
 use crate::desk::{self, COLUMN, SharedState, lock};
 use crate::keymap::{Key, Mods, Named};
 use crate::menu;
+use crate::printjob::{ScaleChoice, parse_percent};
 use crate::scan::{self, DpiMenuLine};
 use crate::sections::{CropSize, Part};
 use crate::session::CardKey;
 use crate::toolbar;
 use crate::widgets::{TOOL, TOOL_ARROW, TOOL_LINE};
 use crate::window::{
-    CropField, Drag, MainWindow, Message, MouseButton, PaneEvent, Popup, SpinId, Splitter,
+    CropField, Drag, MainWindow, Message, MouseButton, PaneEvent, Popup, PrintNumber, SpinId,
+    Splitter,
 };
 
 /// How near an edge of the crop box counts as on it, in pixels.
@@ -27,11 +29,11 @@ const EDGE: f32 = 30.0;
 /// The bar between two columns.
 pub const SPLITTER: f32 = 5.0;
 /// The menu bar and the toolbar above the middle view.
-pub const MENU_BAR: f32 = 24.0;
+pub const MENU_BAR: f32 = 28.0;
 /// See [`MENU_BAR`].
 pub const TOOLBAR: f32 = 34.0;
 /// The status bar.
-pub const STATUS: f32 = 24.0;
+pub const STATUS: f32 = 28.0;
 /// The Prescan bar.
 pub const PRESCAN_BAR: f32 = 44.0;
 /// The room round the middle view.
@@ -267,17 +269,33 @@ pub fn handle(window: &mut MainWindow, state: &SharedState, message: Message) {
         Message::PrintDone(ok) => desk::print_done(window, state, ok),
         Message::SheetStep(step) => desk::sheet_step(window, state, step),
         Message::SheetPressed(x, y) => {
-            if !window.print_auto_center {
-                desk::print_drag_start(window, state, x, y);
-                window.sheet_drag = Some((x, y));
-            }
+            desk::print_drag_start(window, state, x, y);
+            window.sheet_drag = Some((x, y));
         }
         Message::SheetMoved(x, y) => {
             if let Some((fx, fy)) = window.sheet_drag {
-                desk::print_drag(window, state, x - fx, y - fy);
+                if window.sheet_view.magnified() {
+                    window.sheet_drag = Some((x, y));
+                    desk::sheet_looked(window, state, |view, paper| {
+                        view.pan_by((x - fx, y - fy), paper);
+                    });
+                } else {
+                    desk::print_drag(window, state, x - fx, y - fy);
+                }
             }
         }
         Message::SheetReleased => window.sheet_drag = None,
+        Message::SheetClicked(x, y) => {
+            window.sheet_drag = None;
+            desk::sheet_looked(window, state, |view, paper| view.click((x, y), paper));
+        }
+        Message::SheetWheel(notches) => {
+            desk::sheet_looked(window, state, |view, paper| view.wheel(notches, paper));
+        }
+        Message::SheetZoom(at) => {
+            desk::sheet_looked(window, state, |view, paper| view.choose(at, paper));
+        }
+        Message::PrintStop => desk::print_cancel(window),
         message => print_control(window, state, message),
     }
 }
@@ -288,20 +306,47 @@ fn print_control(window: &mut MainWindow, state: &SharedState, message: Message)
     match message {
         Message::PrintRange(which) => window.print_range = which,
         Message::PrintReverse(on) => window.print_reverse = on,
+        Message::PrintSubset(at) => window.subset_index = at,
         Message::PrintCollate(on) => window.print_collate = on,
-        Message::PrintScale(at) => window.scale_index = at,
-        Message::PrintPercent(text) => window.print_percent = text,
+        Message::PrintScale(at) => {
+            window.scale_index = at;
+            if let Some(ScaleChoice::Percent(value)) = ScaleChoice::all().get(at) {
+                window.print_percent = value.to_string();
+            }
+        }
+        Message::PrintPercent(text) => percent_typed(window, text),
         Message::PrintArrange(at) => window.arrange_index = at,
         Message::PrintRotate(at) => window.rotate_index = at,
         Message::PrintAutoRotate(on) => window.print_auto_rotate = on,
         Message::PrintAutoCenter(on) => window.print_auto_center = on,
         Message::PrintX(text) => window.print_pos_x = text,
         Message::PrintY(text) => window.print_pos_y = text,
+        Message::PrintNudge(PrintNumber::Percent, by) => {
+            let now = parse_percent(&window.print_percent).unwrap_or(100.0);
+            let next = (now + f64::from(by)).clamp(1.0, 1000.0);
+            percent_typed(window, ((next * 100.0).round() / 100.0).to_string());
+        }
+        Message::PrintNudge(PrintNumber::X, by) => nudge(&mut window.print_pos_x, by),
+        Message::PrintNudge(PrintNumber::Y, by) => nudge(&mut window.print_pos_y, by),
         Message::PrintResolution(at) => window.resolution_index = at,
         Message::PrintWhat(at) => window.what_index = at,
         message => return itself(window, state, message),
     }
     desk::update_print(window, state);
+}
+
+/// A percentage was typed: the list shows its line, or "Custom percentage".
+fn percent_typed(window: &mut MainWindow, text: String) {
+    if let Some(value) = parse_percent(&text) {
+        window.scale_index = ScaleChoice::Percent(value).list_index();
+    }
+    window.print_percent = text;
+}
+
+/// An arrow of a position box: a millimetre more or less.
+fn nudge(position: &mut String, by: i32) {
+    let next = (desk::millimetres(position) + f64::from(by)).clamp(0.0, 2000.0);
+    *position = format!("{next:.1}");
 }
 
 /// What the window itself reports: the mouse while something is dragged, keys, its size.
@@ -844,6 +889,26 @@ mod tests {
         handle(&mut window, &state, Message::MouseReleased);
         assert!(window.cards.get(1).is_some_and(|c| c.selected));
         assert!(!window.show_crop, "a scan is shown, not the bed");
+    }
+
+    #[test]
+    fn a_typed_percentage_finds_its_line_and_the_arrows_count() {
+        let (mut window, state) = open();
+        let mut tell = |message| {
+            handle(&mut window, &state, message);
+            (window.scale_index, window.print_percent.clone())
+        };
+        let custom = ScaleChoice::list_labels().len() - 1;
+        assert_eq!(tell(Message::PrintScale(3)), (3, "800".to_owned()));
+        let typed = tell(Message::PrintPercent("137".to_owned()));
+        assert_eq!(typed, (custom, "137".to_owned()));
+        let up = tell(Message::PrintNudge(PrintNumber::Percent, 1));
+        assert_eq!(up, (custom, "138".to_owned()));
+        // not a number yet: the line stays, the words are kept
+        let half = tell(Message::PrintPercent(String::new()));
+        assert_eq!(half, (custom, String::new()));
+        handle(&mut window, &state, Message::PrintNudge(PrintNumber::X, -1));
+        assert_eq!(window.print_pos_x, "0.0");
     }
 
     #[test]

@@ -30,6 +30,7 @@ USB/WIA gerçek donanım gerektirir, B8 isteğe bağlı.
 | ✅ | C1 arayüz Slint'ten iced 0.14'e taşındı (bütün sayfalar; `--demo` ile pencerede denendi: tarama, kırpma, kart taşıma, cetvel, Straighten, Print önizlemesinde sürükleme, Save sayfası) | `b122b52`..`12d8934` (dal `iced`) | |
 | ✅ | C2 iced pencere denemesi: kaydırma çubukları fareyle tutulur, Esc açılır listeyi kapatır, tekerlek + düğmesinin üstünde de zoom yapar, pencere kapandığı ekranda açılır | 2026-12-23 | |
 | ✅ | C3 dağıtım klasörü kendi başına çalışır (`portable/`; VCRUNTIME140.dll exe'nin yanında), katman testinden Slint satırı kalktı | 2026-12-23 | |
+| ✅ | C4 yazı PDF Touch+ gibi 14 px; Print penceresi onun işlevleriyle: önizlemede büyütme/kaydırma, tek/çift tarama, konum ve yüzde okları, basarken ilerleme penceresi (`sheetview.rs`) | 2026-12-23 | |
 | ⏸ | B8 denetçi (isteğe bağlı) | 1 sa |
 | | **B1-B7 toplam** | | **~9–13 sa** |
 
@@ -64,8 +65,8 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
 - **B5 kısıtlamaları:** kart menüsünün Save...'ı ScanIt'teki gibi ayrı pencerede değil, ortadaki
   Save sayfasında açılır; dosya listesinin "The files written to the folder" ipucu yok.
 - **B6 kısıtlamaları:** elle yüzde ScanIt'teki gibi listeye değil, "Custom percentage" satırının
-  yanındaki kutuya yazılır; basma sayfa sayfa (ilerleme durum çubuğunda, Esc durdurur) ama ayrı
-  ilerleme penceresi yok ve gerçek yazıcıya basarak denenmedi (Microsoft Print to PDF kaydetme
+  altındaki kutuya yazılır; basma sayfa sayfa (ilerleme penceresi; Cancel ya da Esc durdurur),
+  gerçek yazıcıya basarak denenmedi (Microsoft Print to PDF kaydetme
   penceresi açtığı için otomatik denenemiyor).
 - **Bilevel TIFF Group 4 değil.** `tiff` crate'inin yazıcısında G4 kodlayıcı yok;
   siyah-beyaz TIFF 8-bit gri (0/255) olarak yazılıyor, piksel doğru ama sıkıştırma
@@ -79,6 +80,9 @@ Avare işler (AV-1/2/3): bitti, ayrıntı `docs/avare.md`.
   `print\`; REG_DWORD sayıları dahil). Print ayarlarının değerleri ScanIt'te hiç yazılmadıysa yok.
 
 ## Bilinen sapmalar
+
+- **ScanIt'te olmayanlar (kullanıcı isteği, 2026-12-23):** yazı 12 yerine 14 px; Print penceresinde Subset (tek/çift; ayar adı
+  `print/subset`), önizleme büyütme ve ilerleme penceresi PDF Touch+'tan. Karşılaştırma dökümleri Subset'i dışarıda bırakır.
 
   Parça parça okumada 300 dpi daha erken kopuyordu; sorunu çözmüyor, yalnızca azaltıyor. 2026-12-13.
 

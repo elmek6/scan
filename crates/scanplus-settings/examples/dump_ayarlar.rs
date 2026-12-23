@@ -12,7 +12,11 @@ fn main() -> io::Result<()> {
     for key in AdjustSetting::ALL {
         writeln!(output, "AdjustSetting\t{}", key.stored_name())?;
     }
-    for key in PrintSetting::ALL {
+    // ScanIt has no odd / even choice
+    let shared = PrintSetting::ALL
+        .iter()
+        .filter(|key| **key != PrintSetting::Subset);
+    for key in shared {
         writeln!(output, "PrintSetting\t{}", key.stored_name())?;
     }
     Ok(())
